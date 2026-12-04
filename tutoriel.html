@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      name="description"
+      content="Comment anonymiser un texte avant de l’envoyer à une IA, puis retrouver vos valeurs dans sa réponse. Le parcours en quatre étapes, expliqué pas à pas."
+    />
+    <meta name="theme-color" content="#f7f4ed" />
+    <link rel="icon" type="image/webp" href="./assets/rita/Rita_censured.webp" />
+    <title>Comment ça marche — Occulter</title>
+
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Occulter" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:title" content="Comment ça marche — Occulter" />
+    <meta
+      property="og:description"
+      content="Le parcours en quatre étapes : préparer, baliser, consulter l’IA, restaurer."
+    />
+    <meta name="twitter:card" content="summary" />
+
+    <script type="module" src="/src/tutoriel.ts"></script>
+  </head>
+  <body class="page-doc">
+    <a class="skip-link" href="#contenu">Aller au contenu principal</a>
+
+    <header class="masthead">
+      <div class="masthead__identity">
+        <img
+          class="rita"
+          src="./assets/rita/Rita_censured.webp"
+          alt=""
+          aria-hidden="true"
+          width="44"
+          height="44"
+        />
+        <div>
+          <p class="masthead__title">Occulter</p>
+          <p class="masthead__tagline">Comment ça marche</p>
+        </div>
+      </div>
+      <nav class="masthead__tools" aria-label="Accès à l’outil">
+        <a class="btn btn--small btn--primary" href="./index.html">Ouvrir l’outil</a>
+      </nav>
+    </header>
+
+    <main class="doc" id="contenu">
+      <h1>Anonymiser un texte avant de le confier à une IA</h1>
+
+      <p class="doc__lede">
+        Vous voulez l’aide d’un modèle de langage sur un document qui contient des
+        noms, des adresses, un IBAN&nbsp;? Occulter remplace ces valeurs par des
+        balises avant que vous copiiez le texte, puis les remet en place dans la
+        réponse. Tout se passe dans votre navigateur&nbsp;: rien n’est envoyé nulle
+        part, et vous pouvez le vérifier vous-même.
+      </p>
+
+      <h2>Le parcours tient en quatre étapes</h2>
+
+      <p>
+        L’écran de l’outil en montre deux, parce que deux seulement s’y passent. La
+        troisième se déroule ailleurs — chez votre IA — et c’est elle qu’il faut
+        avoir en tête pour comprendre le reste.
+      </p>
+
+      <ol class="doc__steps">
+        <li>
+          <h3>Vous collez votre texte</h3>
+          <p>
+            Dans la zone «&nbsp;Texte source&nbsp;». Rien n’est analysé tant que vous
+            ne le demandez pas, et le texte n’est pas conservé&nbsp;: rechargez la
+            page et le champ est vide.
+          </p>
+        </li>
+        <li>
+          <h3>Vous balisez ce qui doit disparaître</h3>
+          <p>
+            Sélectionnez une valeur dans le texte, choisissez sa catégorie, ajoutez-la
+            au registre. Elle devient une balise numérotée —
+            <code>[PERSONNE_1]</code>, <code>[IBAN_1]</code> — et toutes ses
+            occurrences sont remplacées d’un coup.
+          </p>
+          <p>
+            Le bouton «&nbsp;Analyser (local)&nbsp;» vous propose des candidats, mais
+            <strong>il ne cherche que ce qui porte une clé vérifiable</strong>&nbsp;:
+            adresses e-mail, téléphones, IBAN, SIRET, SIREN, numéros de sécurité
+            sociale, adresses IP et adresses web. Il ne cherche ni les noms de
+            personnes, ni les raisons sociales, ni les adresses postales — ces
+            valeurs n’ont aucune clé, et les deviner produirait surtout de fausses
+            alertes. Elles se balisent à la main.
+          </p>
+          <p class="note note--warning">
+            «&nbsp;Aucun candidat détecté&nbsp;» ne veut donc pas dire «&nbsp;rien à
+            anonymiser&nbsp;».
+          </p>
+        </li>
+        <li>
+          <h3>Vous allez chez votre IA</h3>
+          <p>
+            «&nbsp;Copier pour IA&nbsp;» met le texte balisé dans votre
+            presse-papiers. Vous le collez où vous voulez, vous posez votre question,
+            vous récupérez la réponse. Occulter ne participe pas à cette étape et ne
+            sait pas quel modèle vous utilisez.
+          </p>
+          <p class="note note--warning">
+            <strong>Gardez cet onglet ouvert.</strong> Le registre des balises
+            temporaires vit dans l’onglet&nbsp;: il est effacé par le navigateur à sa
+            fermeture. Sans lui, la réponse de l’IA reste pleine de balises que plus
+            rien ne peut traduire. Pour un aller-retour qui doit survivre, mettez vos
+            entrées en favori — les favoris sont conservés.
+          </p>
+        </li>
+        <li>
+          <h3>Vous collez la réponse, vos valeurs reviennent</h3>
+          <p>
+            Dans la zone «&nbsp;Réponse de l’IA&nbsp;». Les balises redeviennent vos
+            valeurs d’origine. Le moteur tolère les déformations habituelles des
+            modèles — casse changée, espaces en trop, échappements Markdown, mise en
+            gras autour de la balise.
+          </p>
+          <p>
+            Une balise qu’il ne reconnaît pas n’est <em>jamais</em> remplacée en
+            silence&nbsp;: elle est comptée, signalée, et vous choisissez quoi en
+            faire.
+          </p>
+        </li>
+      </ol>
+
+      <h2>Pourquoi «&nbsp;local&nbsp;» n’est pas qu’un argument</h2>
+
+      <p>
+        L’application ne peut pas émettre de requête réseau, et ce n’est pas une
+        promesse&nbsp;: c’est une politique de sécurité de contenu servie avec la
+        page, qui déclare <code>connect-src 'none'</code>. Un appel sortant est
+        bloqué par le navigateur lui-même, pas par la bonne volonté du code.
+      </p>
+      <p>
+        L’écran «&nbsp;Audit F12&nbsp;» de l’outil vous explique comment le vérifier
+        dans les outils de développement de votre navigateur, onglet Réseau. Vous
+        pouvez aussi couper votre connexion&nbsp;: tout continue de fonctionner.
+      </p>
+      <p>
+        Le téléchargement initial de la page passe évidemment par un hébergeur, qui
+        consigne les informations techniques usuelles — adresse IP, date, fichier
+        demandé. Aucun texte que vous saisissez n’y figure, puisque rien n’est
+        transmis.
+      </p>
+
+      <h2>Ce que l’outil conserve, et où</h2>
+
+      <ul class="doc__list">
+        <li>
+          <strong>Les balises temporaires</strong> vivent dans l’onglet et
+          disparaissent à sa fermeture.
+        </li>
+        <li>
+          <strong>Les favoris</strong> sont conservés d’une session à l’autre, en
+          clair ou chiffrés par une phrase de passe que vous seul connaissez.
+        </li>
+        <li>
+          <strong>Vos préférences d’affichage</strong> sont conservées.
+        </li>
+        <li>
+          <strong>Rien n’est écrit au chargement de la page.</strong> Le stockage
+          n’est touché qu’après une action explicite de votre part. C’est ce qui
+          dispense ce site de bandeau cookies.
+        </li>
+      </ul>
+
+      <p class="doc__cta">
+        <a class="btn btn--primary" href="./index.html#exemple">
+          Essayer avec un texte d’exemple
+        </a>
+        <a class="btn" href="./index.html">Ouvrir l’outil avec un texte vierge</a>
+      </p>
+    </main>
+
+    <footer class="colophon">
+      <span>Traitement local. Aucun texte saisi ici ne quitte votre navigateur.</span>
+      <nav aria-label="Pied de page">
+        <div class="colophon__links">
+          <a class="btn btn--small" href="./rssi.html">Espace RSSI</a>
+          <a class="btn btn--small" href="./index.html#mentions">Mentions légales</a>
+          <a class="btn btn--small" href="./index.html">Retour à l’outil</a>
+        </div>
+      </nav>
+    </footer>
+  </body>
+</html>

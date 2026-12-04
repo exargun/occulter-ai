@@ -1,0 +1,875 @@
+/* Composants : controles, champs, apercus, registre, modales. */
+
+/* -- Boutons --------------------------------------------------------------
+   Cible minimale 24x24 (WCAG 2.5.8), confort 36px sur les actions
+   principales. Aucune ombre portee, aucun arrondi marque. */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  min-width: var(--target-min);
+  padding: 0 var(--space-3);
+  border: var(--hairline) solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--size-sm);
+  cursor: pointer;
+  transition: background-color var(--motion) linear;
+}
+
+.btn:hover {
+  background: var(--surface);
+}
+
+.btn[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.btn--primary {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.btn--primary:hover {
+  background: var(--ink-muted);
+}
+
+.btn--danger {
+  border-color: var(--stamp);
+  color: var(--stamp);
+}
+
+.btn--danger:hover {
+  background: var(--stamp);
+  color: var(--paper);
+}
+
+.btn--small {
+  min-height: var(--target-min);
+  padding: 0 var(--space-2);
+  font-size: var(--size-xs);
+}
+
+.btn[disabled] {
+  opacity: 1;
+  color: var(--ink-muted);
+  border-color: var(--border-control);
+  cursor: not-allowed;
+}
+
+/* -- Champs --------------------------------------------------------------- */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.field__label {
+  font-size: var(--size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.input,
+.textarea,
+.select {
+  width: 100%;
+  padding: var(--space-2);
+  border: var(--hairline) solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--size-base);
+}
+
+.textarea {
+  min-height: 18rem;
+  resize: vertical;
+  line-height: var(--leading-base);
+  /* Frontiere visible exigee par WCAG 1.4.11 : un champ de saisie doit se
+     distinguer de son fond sans dependre du seul placement. */
+  border: var(--hairline) solid var(--border-control);
+}
+
+/* -- Editeur avec calque de surlignage -------------------------------------
+ *
+ * Un <textarea> ne sait pas colorer des portions de son contenu. On empile
+ * donc une copie du texte derriere lui, aux metriques STRICTEMENT identiques
+ * (meme police, meme taille, meme interligne, meme remplissage, meme
+ * bordure), dont les caracteres sont transparents : seules les bandes des
+ * portions marquees restent visibles, et le vrai texte du champ se superpose
+ * dessus. La moindre difference de metrique decalerait les bandes.
+ */
+
+.editor {
+  position: relative;
+  display: grid;
+  /*
+   * Hauteur bornee : sans plafond, un document de soixante lignes etirait le
+   * champ sur 2 800 px et la page entiere avec lui. Le champ defile donc a
+   * l'interieur, comme avant l'ajout du calque.
+   */
+  max-height: 60vh;
+}
+
+.editor__backdrop,
+.editor__input {
+  grid-area: 1 / 1;
+  /* Le champ gagne un ascenseur des que le texte deborde, le calque non
+     (il est en `overflow: hidden`). Sans gouttiere reservee des deux cotes,
+     la largeur de ligne differe et les bandes se decalent. */
+  scrollbar-gutter: stable;
+  min-height: 18rem;
+  max-height: 60vh;
+  margin: 0;
+  padding: var(--space-2);
+  border: var(--hairline) solid var(--border-control);
+  font-family: var(--font-ui);
+  font-size: var(--size-base);
+  line-height: var(--leading-base);
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  tab-size: 4;
+}
+
+.editor__backdrop {
+  overflow: hidden;
+  color: transparent;
+  background: var(--paper);
+  border-color: transparent;
+  pointer-events: none;
+  user-select: none;
+}
+
+.editor__input {
+  position: relative;
+  background: transparent;
+  resize: vertical;
+  overflow: auto;
+}
+
+/* BALISE : bande de surlignage ET soulignement plein. Jamais la couleur
+   seule (WCAG 1.4.1), et le soulignement survit au mode Contraste max. */
+.mark {
+  color: transparent;
+  border-radius: var(--radius);
+}
+
+.mark--tagged {
+  background: var(--highlight);
+  box-shadow: inset 0 -2px 0 0 var(--ink);
+}
+
+/* CANDIDAT DETECTE, pas encore valide : soulignement pointille rouge tampon,
+   sans bande. Une bande signifierait « c'est fait », ce qui serait faux. */
+.mark--candidate {
+  background: transparent;
+  box-shadow: inset 0 -2px 0 0 var(--stamp);
+}
+
+@media (prefers-contrast: more) {
+  .mark--tagged {
+    box-shadow: inset 0 -3px 0 0 var(--ink);
+  }
+}
+
+/* La zone de saisie respire dans le cadre, le filet de separation avec
+   l'apercu reste celui du conteneur. */
+.zone__body > .field {
+  padding: var(--space-3);
+  gap: var(--space-2);
+}
+
+/* -- Apercu ---------------------------------------------------------------- */
+
+.preview {
+  padding: var(--space-3);
+  background: var(--surface);
+  min-height: 18rem;
+  overflow: auto;
+}
+
+.preview__content {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font-family: var(--font-ui);
+  font-size: var(--size-base);
+}
+
+.preview__content--raw {
+  font-family: var(--font-mono);
+  font-size: var(--size-sm);
+}
+
+.preview__empty {
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
+/* Jeton dans l'apercu annote : encre inversee, jamais la couleur seule. */
+.token {
+  background: var(--token-bg);
+  color: var(--token-fg);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  padding: 0 0.2em;
+  border-radius: var(--radius);
+}
+
+/* Valeur restituee : soulignement net, pas seulement une couleur. */
+.restored {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+  text-decoration-color: var(--ink-muted);
+}
+
+/* Balise orpheline : rouge tampon ET bordure pointillee ET prefixe textuel
+   lu par les lecteurs d'ecran. Trois signaux, jamais la couleur seule. */
+.orphan {
+  color: var(--stamp);
+  border: 1px dotted var(--stamp);
+  font-family: var(--font-mono);
+  padding: 0 0.2em;
+}
+
+/* Orpheline corrigeable : vrai <button>, donc atteignable au clavier. On
+   neutralise l'apparence de bouton pour qu'elle reste lisible dans le flux du
+   texte, sans perdre l'affordance. */
+.orphan--actionable {
+  background: transparent;
+  font: inherit;
+  font-family: var(--font-mono);
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+
+.orphan--actionable:hover,
+.orphan--actionable:focus-visible {
+  background: var(--stamp);
+  color: var(--paper);
+  border-style: solid;
+}
+
+/* Valeur issue d'une correction manuelle : soulignement ondule, distinct du
+   soulignement plein d'une restitution automatique. L'utilisateur doit voir
+   d'un coup d'oeil ce qu'il a decide lui-meme. */
+.corrected {
+  text-decoration: underline wavy;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  text-decoration-color: var(--stamp);
+}
+
+/* -- Barre de balisage ------------------------------------------------------
+ *
+ * Ancree au-dessus du champ, jamais flottante au-dessus de la selection : un
+ * menu flottant entre en conflit avec le menu natif de selection sur iOS et
+ * Android, et reste injoignable au clavier.
+ *
+ * Elle est TOUJOURS dans le flux, en deux etats de meme hauteur. La reveler
+ * au moment de la selection decalait le champ vers le bas pile quand
+ * l'utilisateur relachait la souris : le texte sautait sous le curseur.
+ * Signale par le proprietaire en recette.
+ */
+
+.selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--hairline) solid var(--border-control);
+  color: var(--ink);
+  transition: background-color var(--motion) linear;
+}
+
+.selection-bar[data-state='idle'] {
+  background: var(--surface);
+  color: var(--ink-muted);
+}
+
+.selection-bar[data-state='active'] {
+  background: var(--highlight);
+  color: var(--ink);
+}
+
+/*
+ * La liste de categories heritait de `.select { width: 100% }` et prenait a
+ * elle seule une rangee de 892 px : la barre montait a 119 px sur quatre
+ * rangees, pour sept controles qui tiennent sur une. Le champ de saisie
+ * commencait alors a 343 px du haut, 45 % du premier ecran d'un portable.
+ *
+ * La barre reste TOUJOURS dans le flux et ses deux etats gardent la meme
+ * hauteur : le correctif du saut n'est pas touche, seule sa mise en page
+ * change.
+ */
+.selection-bar .select {
+  width: auto;
+  flex: 0 1 14rem;
+  min-width: 8rem;
+  padding-block: calc(var(--space-1) + 1px);
+}
+
+.selection-bar__excerpt {
+  font-family: var(--font-mono);
+  font-size: var(--size-sm);
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Au repos les controles restent en place -- donc la hauteur ne bouge pas --
+   mais sortent de l'ordre de tabulation et s'effacent visuellement. */
+.selection-bar[data-state='idle'] :where(.btn, select, input) {
+  opacity: 0.45;
+}
+
+/* -- Suggestions ----------------------------------------------------------- */
+
+.suggestions {
+  border-top: var(--hairline) solid var(--border-control);
+  padding: var(--space-3);
+  background: var(--surface);
+}
+
+/*
+ * Inventaire de couverture de l'analyse locale.
+ *
+ * `<details>` natif, pour la meme raison que `.registry-group` : clavier,
+ * lecteur d'ecran et etat `open` sans une ligne de script. Replie par
+ * defaut -- deplie, il repousserait la liste de candidats sous la ligne de
+ * flottaison, le defaut deja corrige sur ce panneau.
+ *
+ * Le resume reste lisible seul : c'est lui qui porte l'information qui
+ * manquait a l'ecran, le detail n'explique que le pourquoi.
+ */
+.coverage {
+  margin-top: var(--space-3);
+  border-top: var(--hairline) solid var(--border-control);
+  padding-top: var(--space-2);
+}
+
+.coverage__summary {
+  cursor: pointer;
+  min-height: var(--target-min);
+  display: flex;
+  align-items: center;
+  font-size: var(--size-xs);
+  font-weight: 600;
+}
+
+.coverage__summary:focus-visible {
+  outline: 2px solid var(--border-strong);
+  outline-offset: 2px;
+}
+
+.coverage p {
+  margin: var(--space-2) 0 0;
+}
+
+.suggestions__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  /*
+   * Borne : a 24 candidats la liste mesurait 1 293 px et repoussait la
+   * Zone 2 a 2 215 px dans un document de 2 916. Elle defile sur elle-meme,
+   * comme le champ de saisie.
+   */
+  max-height: 22rem;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+/* Le panneau recoit le focus apres une analyse. L'anneau se pose a
+   l'interieur : pose dehors il deborderait de la zone. */
+.suggestions:focus-visible {
+  outline-offset: -4px;
+}
+
+.suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: var(--hairline) solid var(--border-control);
+  background: var(--paper);
+}
+
+.suggestion__value {
+  font-family: var(--font-mono);
+  font-size: var(--size-sm);
+  background: var(--highlight);
+  text-decoration: underline;
+  padding: 0 0.2em;
+  margin-inline-end: auto;
+}
+
+.suggestion__kind {
+  font-family: var(--font-mono);
+  font-size: var(--size-xs);
+  color: var(--ink-muted);
+  text-transform: uppercase;
+}
+
+/* -- Registre --------------------------------------------------------------- */
+
+.panel {
+  border: var(--hairline) solid var(--border-strong);
+  background: var(--paper);
+  margin-bottom: var(--space-4);
+}
+
+.panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--hairline) solid var(--border-control);
+  background: var(--surface);
+}
+
+.panel__title {
+  margin-inline-end: auto;
+}
+
+.panel__body {
+  padding: var(--space-3);
+}
+
+.registry-group {
+  margin-bottom: var(--space-4);
+}
+
+/* Groupe repliable. `<details>` natif : clavier, lecteur d'ecran et etat
+   `open` sans une ligne de script. */
+.registry-group__title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) 0;
+  border-bottom: var(--hairline) solid var(--border-control);
+  cursor: pointer;
+  min-height: var(--target-min);
+}
+
+.registry-group__name {
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: var(--size-xs);
+  margin-inline-end: auto;
+}
+
+.registry-group__title:focus-visible {
+  outline: 2px solid var(--border-strong);
+  outline-offset: 2px;
+}
+
+.registry-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Une entree est repliee par defaut : sur un document reel le registre
+   depasse vite la trentaine d'entrees, et en cartes depliees le panneau
+   devient illisible. Signale par le proprietaire en recette. */
+.entry {
+  border: var(--hairline) solid var(--border-control);
+  background: var(--paper);
+}
+
+.entry > :not(summary) {
+  padding-inline: var(--space-2);
+}
+
+.entry > :last-child {
+  padding-bottom: var(--space-2);
+}
+
+.entry__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: var(--space-2);
+  min-height: var(--target-min);
+  cursor: pointer;
+}
+
+.entry__head:focus-visible {
+  outline: 2px solid var(--border-strong);
+  outline-offset: -2px;
+}
+
+.entry[data-active='false'] {
+  background: var(--surface);
+}
+
+.entry[data-active='false'] .entry__value {
+  text-decoration: line-through;
+  color: var(--ink-muted);
+}
+
+.entry__token {
+  font-family: var(--font-mono);
+  font-size: var(--size-xs);
+  background: var(--token-bg);
+  color: var(--token-fg);
+  padding: 0 0.25em;
+}
+
+.entry__value {
+  font-size: var(--size-sm);
+  overflow-wrap: anywhere;
+}
+
+.entry__count {
+  font-family: var(--font-mono);
+  font-size: var(--size-xs);
+  color: var(--ink-muted);
+  margin-inline-start: auto;
+}
+
+.entry__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.entry__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  font-size: var(--size-xs);
+  color: var(--ink-muted);
+}
+
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--target-min);
+  cursor: pointer;
+}
+
+/* -- Coffre ----------------------------------------------------------------- */
+
+.vault-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: var(--space-1) var(--space-2);
+  border: var(--hairline) solid var(--border-control);
+}
+
+.vault-state[data-state='locked'] {
+  border-color: var(--stamp);
+  color: var(--stamp);
+}
+
+/* -- Rita --------------------------------------------------------------------
+ *
+ * Les trois sprites ont un canal alpha reel (mesure : 35 a 45 % de pixels
+ * totalement transparents, coins a alpha 0), donc aucun `mix-blend-mode:
+ * multiply` n'est necessaire pour les poser sur le papier.
+ *
+ * `image-rendering: pixelated` est VOLONTAIREMENT absent, contre l'intention
+ * initiale. Les fichiers fournis ne sont pas du pixel-art 1:1 mais des rendus
+ * de 561 px d'un pixel-art TRAME : chaque pixel d'art y occupe une quinzaine
+ * de pixels d'image, remplis d'une trame de demi-teintes. Les afficher a
+ * 44 px, c'est une reduction d'environ 12,7x ; en plus proche voisin, un
+ * pixel sur treize est conserve et la trame se met a moirer. Compare au 1:1
+ * dans le navigateur : `pixelated` donne une image mouchetee, le filtrage par
+ * defaut une image nette. L'aspect pixel-art vient de l'illustration, pas du
+ * filtre de redimensionnement.
+ */
+
+.rita {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  flex: none;
+}
+
+/* -- Modales -----------------------------------------------------------------
+   Implementation maison plutot que <dialog>.showModal() : le piege de focus,
+   la fermeture par Echap et la restitution du focus sont alors du code a nous,
+   donc testables. jsdom n'implemente pas showModal(), ce qui rendrait tout
+   test de piege de focus creux. */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: var(--space-4);
+  overflow-y: auto;
+  background: rgb(21 21 20 / 55%);
+}
+
+.modal {
+  width: min(44rem, 100%);
+  margin: var(--space-5) 0;
+  background: var(--paper);
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+
+.modal__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-bottom: var(--hairline) solid var(--border-strong);
+  background: var(--surface);
+}
+
+.modal__title {
+  margin-inline-end: auto;
+}
+
+.modal__body {
+  padding: var(--space-4);
+  font-size: var(--size-sm);
+}
+
+.modal__body h3 {
+  margin-top: var(--space-4);
+  margin-bottom: var(--space-2);
+}
+
+.modal__body h3:first-child {
+  margin-top: 0;
+}
+
+.modal__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  padding: var(--space-3);
+  border-top: var(--hairline) solid var(--border-control);
+}
+
+/* -- Tableaux (audit, mentions legales) --------------------------------------- */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--size-xs);
+  font-family: var(--font-mono);
+}
+
+.table th,
+.table td {
+  text-align: start;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: var(--hairline) solid var(--rule);
+  vertical-align: top;
+}
+
+.table th {
+  font-weight: 600;
+  border-bottom-color: var(--border-control);
+}
+
+.table td:last-child {
+  text-align: end;
+}
+
+/*
+ * Sous 720 px, les tableaux passent en largeurs egales.
+ *
+ * `overflow-wrap` seul ne suffit pas : en disposition automatique, le
+ * navigateur elargit d'abord la colonne qui en demande le plus, et la
+ * repartition observee a 320 px etait 254 / 117 / 117 / 88 px, soit 575 px
+ * pour 284 px disponibles. En disposition FIXE, les quatre colonnes prennent
+ * 71 px chacune et le debordement mesure tombe a 0 -- releve le 27 novembre
+ * 2026 sur les modales « Mentions legales » (307 px de debordement) et
+ * « Audit F12 » (257 px).
+ *
+ * Un tableau de donnees fait partie des exceptions de WCAG 1.4.10, mais ici
+ * c'etait le CORPS ENTIER de la modale qui defilait : le texte courant
+ * partait avec le tableau. Ce n'est pas une exception, c'est un defaut.
+ *
+ * L'alignement a droite de la derniere colonne est annule : sur une valeur
+ * repliee en trois lignes, il rend la lecture illisible.
+ */
+@media (max-width: 45rem) {
+  .table {
+    table-layout: fixed;
+  }
+
+  /*
+   * Les cles de stockage (`occulter.favorites.counters.v1`, et son ancetre
+   * `fastainonym.favorites.counters.v1` lu en secours) n'offrent aucune
+   * occasion de coupure : la cellule reclamait 254 px de largeur
+   * minimale. Sous disposition fixe la largeur est imposee, il faut donc
+   * autoriser la coupure sinon le texte sort de la cellule.
+   *
+   * CETTE DECLARATION NE DOIT PAS SORTIR DE LA REQUETE. Posee sur la regle
+   * generale, elle abaisse la largeur min-content et la disposition
+   * automatique redistribue : mesure a 1440 px, la colonne des cles passait
+   * de 254 px a 98 px et `fastainonym.favorites.counters.v1` se coupait en
+   * plein milieu. C'etait une regression, introduite puis retiree le meme
+   * jour -- la premiere version du correctif n'avait pas de releve a 1440 px
+   * pour la voir.
+   */
+  .table th,
+  .table td {
+    overflow-wrap: anywhere;
+  }
+
+  .table td:last-child {
+    text-align: start;
+  }
+}
+
+/* -- Notes et avertissements ---------------------------------------------------- */
+
+.note {
+  border-inline-start: 3px solid var(--border-control);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  font-size: var(--size-sm);
+}
+
+.note--warning {
+  border-inline-start-color: var(--stamp);
+}
+
+.note--warning strong {
+  color: var(--stamp);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.muted {
+  color: var(--ink-muted);
+}
+
+.counter {
+  font-family: var(--font-mono);
+  font-size: var(--size-xs);
+  color: var(--ink-muted);
+  white-space: nowrap;
+  /* Chiffres de meme chasse : « 9 car. » et « 8 car. » occupent la meme
+     largeur, donc rien ne glisse d'un caractere a l'autre. */
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Largeur RESERVEE, pas seulement absorbee.
+ *
+ * La marge automatique du compteur n'absorbe sa croissance que tant que la
+ * rangee a du mou. A 1366 px elle n'en a plus : mesure du 27 novembre 2026,
+ * neuf controles se deplacaient encore de 116 px en tapant, et « Annote »
+ * changeait de ligne. En reservant la largeur du pire cas realiste
+ * (« 99 balises · 99 999 car. »), la boite ne change plus jamais de taille,
+ * donc le point de retour a la ligne ne bouge plus.
+ *
+ * En `ch` et non en `rem` : l'unite suit la chasse de la police du compteur,
+ * donc la reserve reste juste si la taille de texte change.
+ */
+.zone__head > .counter,
+.panel__head > .counter {
+  min-width: 25ch;
+}
+
+/* -- Retour visible des actions ----------------------------------------------
+ *
+ * Les regions `aria-live` sont masquees visuellement. Sans ce relais, un
+ * utilisateur voyant n'a aucun retour quand une copie reussit ou qu'une
+ * phrase de passe est refusee. Il ne porte PAS `aria-live` : la region
+ * cachee s'en charge, et doubler provoquerait une double lecture.
+ */
+
+.feedback {
+  /*
+   * Collee en bas de la fenetre, au-dessus de la couche des modales
+   * (z-index 50) : un message pose en fin de document ne serait jamais vu
+   * sur un long texte, ni derriere une boite de dialogue ouverte -- or
+   * c'est precisement la que « phrase de passe refusee » doit s'afficher.
+   */
+  position: fixed;
+  inset-inline: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 60;
+  margin: 0 auto;
+  max-width: 44rem;
+  padding: var(--space-2) var(--space-3);
+  border: var(--hairline) solid var(--border-strong);
+  border-inline-start-width: 3px;
+  background: var(--surface);
+  font-size: var(--size-sm);
+  box-shadow: 0 0 0 1px var(--paper);
+  /*
+   * Il ne porte aucun controle, donc il n'a aucune raison d'intercepter un
+   * clic. Une erreur reste affichee tant qu'une autre action ne la remplace
+   * pas : sans cela elle bloquerait les clics sur ce qu'elle recouvre.
+   */
+  pointer-events: none;
+}
+
+/*
+ * Bascule en haut quand le bas masquerait des controles. Mesure du 27
+ * novembre 2026 : colle en bas, le bandeau recouvrait quatre boutons du
+ * panneau de candidats. L'arbitrage est fait en JS -- il demande la mise en
+ * page, que CSS seul n'expose pas. Voir `chooseFeedbackAnchor`.
+ */
+.feedback[data-anchor='top'] {
+  top: var(--space-4);
+  bottom: auto;
+}
+
+/* Une erreur reste affichee et se signale autrement que par la couleur :
+   bordure epaisse ET prefixe, comme partout ailleurs. */
+.feedback[data-tone='error'] {
+  border-inline-start-color: var(--stamp);
+  color: var(--stamp);
+  font-weight: 600;
+}
+
+/* Prefixe TEXTUEL et non pictogramme : la direction artistique proscrit les
+   emoji, et un signe typographique reste lisible en monochrome. */
+.feedback[data-tone='error']::before {
+  content: 'Erreur — ';
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}

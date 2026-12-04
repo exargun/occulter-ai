@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      name="description"
+      content="Préparer et chiffrer un référentiel RSSI Occulter localement dans votre navigateur, ou l’intégrer dans votre SI via le format ouvert et l’outil en ligne de commande Apache 2.0."
+    />
+    <meta name="theme-color" content="#f7f4ed" />
+    <link rel="icon" type="image/webp" href="./assets/rita/Rita_censured.webp" />
+    <title>Espace RSSI — préparer un référentiel — Occulter</title>
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Occulter" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:title" content="Espace RSSI — préparer un référentiel — Occulter" />
+    <meta
+      property="og:description"
+      content="Construisez et chiffrez localement un référentiel d’organisation en AES-GCM 256, ou automatisez sa génération dans votre SI."
+    />
+    <meta name="twitter:card" content="summary" />
+
+    <script type="module" src="/src/rssi.ts"></script>
+  </head>
+  <body class="page-doc">
+    <a class="skip-link" href="#contenu">Aller au contenu principal</a>
+
+    <header class="masthead">
+      <div class="masthead__identity">
+        <img
+          class="rita"
+          src="./assets/rita/Rita_censured.webp"
+          alt=""
+          aria-hidden="true"
+          width="44"
+          height="44"
+        />
+        <div>
+          <p class="masthead__title">Occulter</p>
+          <p class="masthead__tagline">Espace RSSI — référentiel chiffré</p>
+        </div>
+      </div>
+      <nav class="masthead__tools" aria-label="Navigation">
+        <a class="btn btn--small" href="./tutoriel.html">Comment ça marche</a>
+        <a class="btn btn--small btn--primary" href="./index.html">Ouvrir l’outil</a>
+      </nav>
+    </header>
+
+    <main class="doc" id="contenu">
+      <h1>Préparer un référentiel RSSI chiffré</h1>
+
+      <p class="doc__lede">
+        Un référentiel diffuse une liste d’actifs sensibles (clients stratégiques,
+        noms de code, dirigeants, filiales) que chaque poste occulte
+        automatiquement avant de copier un prompt vers une IA. Ici comme sur
+        l’écran principal, <strong>tout se passe dans votre navigateur</strong>&nbsp;:
+        aucun texte ne sort (<code>connect-src 'none'</code>), aucune donnée
+        n’est écrite dans le stockage local, et cette page fonctionne hors
+        connexion.
+      </p>
+
+      <p class="note note--warning">
+        Le chiffrement protège le référentiel <strong>au repos et en transit</strong>
+        (partage de fichier, stockage navigateur, vol de poste). Il ne protège pas
+        contre un utilisateur autorisé qui, disposant de la clé, inspecterait la
+        mémoire vive par les outils de développement&nbsp;: c’est nécessaire au
+        fonctionnement même de l’anonymisation. Un référentiel côté navigateur est
+        une <strong>aide à la conformité</strong>, pas un contrôle exécutoire.
+      </p>
+
+      <h2>1. Constructeur local (dans votre navigateur)</h2>
+
+      <p>
+        Idéal pour un premier déploiement ou une mise à jour rapide sans rien
+        installer. Les identifiants techniques des règles sont tirés au hasard
+        (jamais dérivés des valeurs), et l’enveloppe est chiffrée en
+        <strong>AES-GCM 256</strong> avec son en-tête lié en AAD.
+      </p>
+
+      <div id="rssi-builder-root"></div>
+
+      <noscript>
+        <p class="note note--warning">
+          Le constructeur interactif a besoin de JavaScript pour chiffrer
+          localement via Web Crypto. Sans navigateur, utilisez la méthode en
+          ligne de commande décrite ci-dessous.
+        </p>
+      </noscript>
+
+      <section aria-label="Messages d’état">
+        <p class="feedback" id="rssi-feedback" hidden></p>
+      </section>
+
+      <h2>2. Intégration au SI de votre organisation (code &amp; CLI ouverts)</h2>
+
+      <p>
+        Pour une DSI qui souhaite alimenter le référentiel depuis son annuaire,
+        son CRM ou sa CMDB sans saisie manuelle, le format
+        <code>occulter.reference</code> v1 est ouvert et l’outillage de
+        scellement est distribué sous <strong>licence Apache 2.0</strong>. Toute
+        la chaîne peut tourner en interne, hors ligne, dans votre propre pipeline.
+      </p>
+
+      <h3>Format source en clair (<code>occulter.reference</code> v1)</h3>
+
+      <pre class="doc__pre"><code>{
+  "format": "occulter.reference",
+  "version": 1,
+  "organisation": "Boréal Outillage",
+  "emisLe": "2026-12-04",
+  "valideJusquau": "2027-12-04",
+  "verrouillerDesactivation": false,
+  "regles": [
+    {
+      "id": "r7f3a91c04b2",
+      "kind": "literal",
+      "valeur": "Boréal Outillage",
+      "categorie": "ENTREPRISE",
+      "casse": "ignorer",
+      "accents": "respecter"
+    }
+  ]
+}</code></pre>
+
+      <ul class="doc__list">
+        <li>
+          <strong>Identifiant <code>id</code> aléatoire et stable</strong>&nbsp;:
+          tirez un identifiant au sort (jamais un hachage de la valeur) et
+          conservez-le d’une version à l’autre afin que <code>[ENTREPRISE_1]</code>
+          continue de désigner la même entité sur les postes déjà déployés.
+        </li>
+        <li>
+          <strong>Réglages par règle</strong>&nbsp;: <code>casse</code> et
+          <code>accents</code> valent <code>"ignorer"</code> ou
+          <code>"respecter"</code>. Un acronyme court (<code>ACME</code>) gagne
+          souvent à respecter la casse.
+        </li>
+        <li>
+          <strong>Bornes vérifiées à l’import</strong>&nbsp;: 2&nbsp;Mio en
+          clair, 20&nbsp;000 règles, 512 caractères par valeur,
+          <code>kind: "literal"</code> uniquement en V1 (tout type inconnu fait
+          refuser le fichier plutôt que de l’appliquer à moitié).
+        </li>
+        <li>
+          <strong>Option <code>verrouillerDesactivation</code></strong>&nbsp;:
+          si <code>true</code>, l’utilisateur ne peut plus désactiver
+          ponctuellement une règle du référentiel dans son interface.
+        </li>
+      </ul>
+
+      <h3>Chiffrement automatisé en ligne de commande</h3>
+
+      <p>
+        Le script <code>scripts/seal-reference.ts</code> valide le JSON source
+        avec le même moteur que le navigateur, puis produit l’enveloppe chiffrée
+        <code>occulter.reference.vault</code> v1 (Node.js 22+, aucune dépendance
+        d’exécution externe)&nbsp;:
+      </p>
+
+      <pre class="doc__pre"><code># Mode recommandé : clé aléatoire 256 bits affichée sur stdout
+npm run reference:seal -- referentiel-clair.json referentiel-chiffre.json
+
+# Mode phrase de passe : lue dans une variable d'environnement (PBKDF2 600 000 itérations)
+OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
+  npm run reference:seal -- referentiel-clair.json referentiel-chiffre.json --phrase</code></pre>
+
+      <p class="note">
+        <strong>Diffusion de la clé</strong>&nbsp;: ne transmettez jamais la clé
+        dans une URL (ni paramètre, ni fragment). Distribuez le fichier chiffré
+        d’un côté (intranet, partage, mail) et la clé par un canal séparé
+        (gestionnaire de mots de passe d’équipe).
+      </p>
+
+      <p class="doc__cta">
+        <a class="btn btn--primary" href="./index.html">Tester l’import dans Occulter</a>
+        <a class="btn" href="./tutoriel.html">Lire le parcours complet</a>
+      </p>
+    </main>
+
+    <footer class="colophon">
+      <span>Traitement local. Aucune règle saisie ici ne quitte votre navigateur.</span>
+      <nav aria-label="Pied de page">
+        <div class="colophon__links">
+          <a class="btn btn--small" href="./tutoriel.html">Comment ça marche</a>
+          <a class="btn btn--small" href="./index.html#mentions">Mentions légales</a>
+          <a class="btn btn--small" href="./index.html">Retour à l’outil</a>
+        </div>
+      </nav>
+    </footer>
+
+    <div class="sr-only" id="rssi-live-polite" aria-live="polite" aria-atomic="true"></div>
+    <div class="sr-only" id="rssi-live-assertive" role="alert" aria-live="assertive" aria-atomic="true"></div>
+  </body>
+</html>

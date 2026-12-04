@@ -1,0 +1,13 @@
+# Occulter — anonymisation locale de prompts IA
+#
+# Tout est indexable : page unique, aucun espace prive, aucun compte, aucun
+# contenu genere par l'utilisateur. Rien a cacher aux moteurs.
+#
+# Pas de ligne `Sitemap:` : elle exige une URL absolue, donc le nom de
+# domaine en dur dans le livrable. Or `base: './'` rend ce build deployable
+# a la racine d'un domaine comme dans un sous-dossier intranet, et
+# `verify:dist` garantit « 0 URL externe ». Pour UNE page, un sitemap
+# n'apporte rien qu'un lien ne donne deja.
+
+User-agent: *
+Allow: /

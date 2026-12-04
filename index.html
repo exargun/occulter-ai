@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="referrer" content="no-referrer" />
+    <!--
+      La description est lue par les moteurs ET affichee dans leurs resultats.
+      Elle etait ecrite sans accents (« re-identification », « reseau »), ce
+      qui se voit sur la page de resultats. Les identifiants du depot sont
+      sans accents ; le texte lu par un humain, non.
+    -->
+    <meta
+      name="description"
+      content="Anonymisation et ré-identification locale de prompts IA. Le texte ne quitte jamais votre navigateur : aucun envoi réseau, vérifiable dans les outils de développement."
+    />
+    <meta name="theme-color" content="#f7f4ed" />
+    <link rel="icon" type="image/webp" href="./assets/rita/Rita_censured.webp" />
+    <title>Occulter — anonymisation locale de prompts</title>
+
+    <!--
+      Apercu de partage. Uniquement les balises TEXTUELLES : `og:url` et
+      `og:image` demandent une URL absolue, donc le nom de domaine en dur.
+      Or `base: './'` rend ce livrable deployable a la racine d'un domaine
+      comme dans un sous-dossier intranet, et `verify:dist` garantit « 0 URL
+      externe ». Les y mettre serait une decision, pas une evidence : elle
+      est posee dans docs/2026-11-29-seo-performance.md.
+    -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Occulter" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:title" content="Occulter — anonymisation locale de prompts" />
+    <meta
+      property="og:description"
+      content="Anonymisez un texte avant de l’envoyer à une IA, puis retrouvez vos valeurs dans sa réponse. Tout se passe dans votre navigateur."
+    />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Occulter — anonymisation locale de prompts" />
+    <meta
+      name="twitter:description"
+      content="Anonymisez un texte avant de l’envoyer à une IA, puis retrouvez vos valeurs dans sa réponse. Tout se passe dans votre navigateur."
+    />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <!--
+      Le lien d'evitement est le premier element focusable du document
+      (RGAA 12.7 / WCAG 2.4.1).
+    -->
+    <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+
+    <div class="app">
+      <header class="masthead" id="masthead"></header>
+
+      <main class="workbench" id="main-content">
+        <div class="workbench__main" id="zones"></div>
+        <aside class="workbench__aside" id="aside" aria-label="Registre et modules"></aside>
+      </main>
+
+      <!--
+        Region nommee : sans elle, la barre d'etat et le message de retour
+        flottent hors de tout repere de page, ce que le test axe signale.
+      -->
+      <section class="status-region" aria-label="État technique et messages">
+        <!--
+          Pas de role="status" sur la barre : elle est reconstruite a chaque
+          frappe et re-annoncerait son contenu en boucle. Les resultats
+          d'action passent par les regions d'annonce dediees, plus bas.
+        -->
+        <div class="statusbar" id="statusbar"></div>
+        <p class="feedback" id="feedback" hidden></p>
+      </section>
+
+      <footer class="colophon" id="colophon">
+        <nav id="colophon-nav" aria-label="Informations légales et accessibilité"></nav>
+      </footer>
+    </div>
+
+    <div class="overlay" id="overlay" hidden>
+      <div class="modal" id="modal"></div>
+    </div>
+
+    <!--
+      Regions d'annonce presentes des le chargement : une region aria-live
+      creee au moment de l'annonce n'est pas lue, les technologies
+      d'assistance devant l'avoir observee avant qu'elle change.
+    -->
+    <div class="sr-only" id="live-polite" aria-live="polite" aria-atomic="true"></div>
+    <div class="sr-only" id="live-assertive" role="alert" aria-live="assertive" aria-atomic="true"></div>
+
+    <!--
+      Ce bloc est la SEULE prose que lit un robot qui n'execute pas
+      JavaScript. Mesure du 29 novembre 2026 sur `dist/index.html` : 24 mots
+      et zero titre dans le HTML statique, tout le reste etant construit par
+      le script. Google rend le JavaScript, mais Bing, DuckDuckGo et les
+      robots d'apercu de lien, non.
+
+      Il etait ecrit sans accents. Corrige : c'est du texte lu par un humain,
+      et accessoirement le seul que certains moteurs verront jamais.
+
+      Ajouter ici une vraie presentation du produit releverait d'une decision
+      du proprietaire, pas d'une correction. Elle est posee dans
+      docs/2026-11-29-seo-performance.md.
+    -->
+    <noscript>
+      <p class="note note--warning">
+        Occulter fonctionne entièrement dans votre navigateur et a besoin de
+        JavaScript pour s’exécuter. Aucune donnée n’est envoyée sur le réseau.
+      </p>
+    </noscript>
+  </body>
+</html>

@@ -1,0 +1,19 @@
+{
+  // Configuration Cloudflare Workers (actifs statiques purs).
+  // Evite l'installation a la volee de @cloudflare/vite-plugin et le double
+  // build a chaque deploiement, tout en coupant la telemetrie Worker et en
+  // renvoyant de vraies 404 sur les chemins inexistants.
+  "name": "occulter-ai",
+  "compatibility_date": "2026-12-01",
+  // Passer a `false` une fois le domaine personnalise `occulter-ai.com` actif
+  // pour supprimer le miroir public `*.workers.dev`.
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "none"
+  }
+}

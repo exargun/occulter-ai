@@ -1,0 +1,102 @@
+/*
+ * Systeme E-Paper — jetons de design.
+ *
+ * Ce fichier est la SOURCE DE VERITE de la palette : le test de contraste
+ * (`tests/contrast.test.ts`) le parse au lieu de recopier les valeurs, pour
+ * qu'une retouche de couleur ne puisse pas passer sous le radar.
+ *
+ * Chaque couple texte/fond est annote par son ratio mesure. Le seuil WCAG 2.2
+ * AA est 4,5:1 pour le texte courant, 3:1 pour le texte large et pour les
+ * frontieres de composants (1.4.11).
+ */
+
+:root {
+  /* -- Encres et papiers ------------------------------------------------- */
+  --paper: #f2efe9; /* fond principal, papier mat */
+  --surface: #e7e3da; /* panneaux, zones secondaires */
+  --ink: #151514; /* encre principale */
+  --ink-muted: #5e5b54; /* metadonnees, texte secondaire */
+
+  /* -- Frontieres --------------------------------------------------------- */
+  --border-strong: #151514; /* champs et boutons : contraste maximal */
+  --border-control: #757168; /* frontiere de composant, >= 3:1 (WCAG 1.4.11) */
+  --rule: #c8c3b8; /* filet DECORATIF uniquement, jamais une frontiere */
+
+  /* -- Accent unique d'imprimerie ---------------------------------------- */
+  --stamp: #a82d20; /* rouge tampon : alertes, purge, balises orphelines */
+
+  /* -- Surlignages -------------------------------------------------------- */
+  --highlight: #e6d35a; /* suggestions detectees, encre --ink par-dessus */
+  --token-bg: #151514; /* jeton actif : encre inversee */
+  --token-fg: #f2efe9;
+
+  /* -- Typographie -------------------------------------------------------- */
+  --font-editorial: Newsreader, Georgia, 'Times New Roman', serif;
+  --font-ui: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --size-xs: 0.75rem;
+  --size-sm: 0.8125rem;
+  --size-base: 0.9375rem;
+  --size-lg: 1.125rem;
+  --size-xl: 1.5rem;
+  --size-2xl: 2rem;
+
+  --leading-tight: 1.25;
+  --leading-base: 1.55;
+
+  /* -- Trame -------------------------------------------------------------- */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+
+  /* Aucun arrondi au-dela du cheveu : esthetique presse technique. */
+  --radius: 2px;
+  --hairline: 1px;
+
+  /* Cible tactile minimale WCAG 2.5.8 (24px), confort vise 36px. */
+  --target-min: 24px;
+  --target: 36px;
+
+  --motion: 120ms;
+  --grain-opacity: 0.025;
+}
+
+/*
+ * Contraste maximal : bascule explicite, et respect natif de la preference
+ * systeme. Le grain disparait, les frontieres passent a 2px, l'encre devient
+ * un noir pur sur blanc pur.
+ */
+.contrast-max {
+  --grain-opacity: 0;
+  --paper: #ffffff;
+  --surface: #ffffff;
+  --ink: #000000;
+  --ink-muted: #000000;
+  --border-strong: #000000;
+  --border-control: #000000;
+  --rule: #000000;
+  --stamp: #8c1d12;
+  --highlight: #ffe600;
+  --token-bg: #000000;
+  --token-fg: #ffffff;
+  --hairline: 2px;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --ink-muted: #3d3b36;
+    --border-control: #151514;
+    --rule: #8b8779;
+    --grain-opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion: 0ms;
+  }
+}

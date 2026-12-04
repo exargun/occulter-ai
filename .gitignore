@@ -1,0 +1,18 @@
+node_modules/
+dist/
+coverage/
+*.local
+.DS_Store
+dist-recette/
+mots-restants.txt
+mots.txt
+# Artefact de run Vitest : il embarque les chemins ABSOLUS du poste
+# (C:\Users\...) et un etat de tests perime. Il n a rien a faire dans un
+# depot, a plus forte raison public.
+.vitest/
+# Outillage de session, utile en local, hors sujet dans un depot ouvert.
+# `accents.py` a servi une fois a relire les accents des litteraux ;
+# `.claude/launch.json` decrit les serveurs de recette de ce poste.
+.claude/
+scripts/accents.py
+.wrangler/

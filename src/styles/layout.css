@@ -1,0 +1,443 @@
+/*
+ * Mise en page : plan de travail en deux zones + registre lateral.
+ *
+ * Desktop d'abord, mais la grille retombe en colonne unique des que la
+ * largeur ne suffit plus. Aucune largeur fixe en px sur le contenu : le
+ * reflow a 320px et le zoom a 200 % (WCAG 1.4.10) doivent tenir sans
+ * defilement horizontal.
+ */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  max-width: 120rem;
+  margin: 0 auto;
+  padding: 0 var(--space-4);
+}
+
+/* -- En-tete -------------------------------------------------------------- */
+
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: var(--hairline) solid var(--border-strong);
+}
+
+.masthead__identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline-end: auto;
+}
+
+.masthead__title {
+  font-size: var(--size-lg);
+  letter-spacing: -0.02em;
+}
+
+.masthead__tagline {
+  font-family: var(--font-mono);
+  font-size: var(--size-xs);
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.masthead__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* -- Plan de travail ------------------------------------------------------ */
+
+.workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-4) 0;
+  flex: 1;
+}
+
+/* -- Volet lateral escamotable -------------------------------------------- */
+
+/*
+ * Le volet se range EN LARGEUR, pas en hauteur.
+ *
+ * Premiere version livree de travers : le corps du panneau Registre passait en
+ * `hidden` et la colonne gardait sa largeur -- un rideau, la ou le
+ * proprietaire decrivait un bandeau vertical qui se range sur le cote.
+ *
+ * La bascule se fait par un attribut de donnees sur `.workbench`, lu par la
+ * grille. Pas de style en ligne : `style-src 'self'` sans `'unsafe-inline'`
+ * l'interdit, et c'est l'invariant 5 du depot.
+ */
+
+.aside__toggle {
+  width: 100%;
+  margin-bottom: var(--space-2);
+}
+
+.aside__rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border: var(--hairline) solid var(--border-strong);
+  background: var(--paper);
+}
+
+.aside__rail-label {
+  /* Le mot se lit de bas en haut, comme sur une tranche de livre. */
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  transform: rotate(180deg);
+  font-size: var(--size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.aside__rail-count {
+  font-family: var(--font-mono);
+  font-size: var(--size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 64rem) {
+  .workbench {
+    grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
+    align-items: start;
+  }
+
+  /*
+   * Range : la colonne tombe a la largeur de sa tranche. `auto` et non une
+   * valeur fixe, pour que le bouton garde sa place quel que soit le libelle --
+   * y compris une fois l'interface passee en anglais.
+   */
+  .workbench[data-aside='range'] {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .workbench__main {
+    min-width: 0;
+  }
+
+  .workbench__aside {
+    position: sticky;
+    top: var(--space-3);
+    max-height: calc(100vh - var(--space-6));
+    overflow-y: auto;
+  }
+
+  /*
+   * Range, le bouton devient lui aussi une tranche : un bouton pleine largeur
+   * dans une colonne de 2 rem forcerait la colonne a s'elargir.
+   */
+  .workbench[data-aside='range'] .aside__toggle {
+    width: auto;
+    writing-mode: vertical-rl;
+    padding: var(--space-3) var(--space-1);
+  }
+}
+
+/*
+ * Sous 64rem il n'y a qu'UNE colonne : un bandeau lateral n'a pas de cote ou
+ * se ranger. Le bouton garde donc sa forme horizontale et le repli redevient
+ * ce qu'il etait -- un escamotage vertical, qui a du sens quand le volet est
+ * empile sous le plan de travail et mange la hauteur utile.
+ */
+@media (max-width: 63.999rem) {
+  .aside__rail {
+    flex-direction: row;
+    justify-content: center;
+  }
+
+  .aside__rail-label {
+    writing-mode: horizontal-tb;
+    transform: none;
+  }
+}
+
+.zone {
+  border: var(--hairline) solid var(--border-strong);
+  background: var(--paper);
+  margin-bottom: var(--space-4);
+}
+
+.zone__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--hairline) solid var(--border-control);
+  background: var(--surface);
+}
+
+/*
+ * L'espace libre est absorbe par le COMPTEUR, pas par le titre.
+ *
+ * Avec la marge automatique sur le titre, la croissance du compteur
+ * « X balise · Y car. » decalait le point de retour a la ligne, et avec lui
+ * huit controles de 191 px -- mesure du 27 novembre 2026, en tapant. Posee
+ * sur le compteur, sa propre croissance ronge sa marge : les boutons ne
+ * bougent plus. Meme famille que le saut signale en recette.
+ */
+.zone__head > .counter {
+  margin-inline-end: auto;
+}
+
+.zone__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/*
+ * Apercu ON : deux colonnes separees par un filet net d'1px. Apercu OFF : la
+ * zone d'edition occupe toute la largeur, ce qui est le mode utile sur les
+ * longs documents et sur mobile.
+ */
+@media (min-width: 60rem) {
+  .zone__body[data-preview='on'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .zone__body[data-preview='on'] > .preview {
+    border-inline-start: var(--hairline) solid var(--border-control);
+  }
+}
+
+.zone__body[data-preview='on'] > .preview {
+  border-top: var(--hairline) solid var(--border-control);
+}
+
+@media (min-width: 60rem) {
+  .zone__body[data-preview='on'] > .preview {
+    border-top: 0;
+  }
+}
+
+/* -- Pied ----------------------------------------------------------------- */
+
+.colophon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0 var(--space-5);
+  border-top: var(--hairline) solid var(--border-control);
+  font-size: var(--size-sm);
+  color: var(--ink-muted);
+}
+
+.colophon__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-inline-start: auto;
+}
+
+/* -- Barre d'etat technique ---------------------------------------------- */
+
+.statusbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: var(--hairline) solid var(--border-control);
+  font-family: var(--font-mono);
+  font-size: var(--size-xs);
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* Sous 400px, les segments de la barre d'etat s'empilent plutot que de
+   tronquer : WCAG 1.4.10 interdit la perte de contenu au reflow. */
+@media (max-width: 25rem) {
+  .statusbar {
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .app {
+    padding: 0 var(--space-2);
+  }
+
+  /*
+   * A 320 px, le compteur « X balises · Y car. » en `nowrap` debordait de 3 px
+   * et creait un defilement horizontal (mesure dans le navigateur, et non
+   * suppose). Il prend ici une ligne entiere plutot que de pousser la barre.
+   */
+  .zone__head .counter,
+  .panel__head .counter {
+    flex-basis: 100%;
+    white-space: normal;
+  }
+}
+
+/* -- Page documentaire (tutoriel) -------------------------------------------
+ *
+ * Une colonne de lecture, pas un plan de travail. La largeur est bornee en
+ * `ch` plutot qu'en pixels : c'est la mesure qui suit la taille de police
+ * choisie par l'utilisateur, et au-dela d'environ 70 caracteres l'oeil perd
+ * la ligne suivante en revenant a la marge.
+ *
+ * Aucune regle propre au tutoriel ne touche les classes de l'application :
+ * la page reutilise `.masthead`, `.colophon`, `.btn` et `.note` telles
+ * quelles, pour que les deux ecrans ne divergent pas avec le temps.
+ */
+.doc {
+  max-width: 68ch;
+  margin-inline: auto;
+  padding: var(--space-5) var(--space-4) var(--space-6);
+}
+
+.doc h1 {
+  font-size: var(--size-xl);
+  line-height: 1.15;
+  margin-bottom: var(--space-4);
+}
+
+.doc h2 {
+  margin-top: var(--space-6);
+  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-1);
+  border-bottom: var(--hairline) solid var(--border-control);
+}
+
+.doc h3 {
+  font-size: var(--size-m);
+  margin-bottom: var(--space-2);
+}
+
+.doc p {
+  margin-bottom: var(--space-3);
+}
+
+.doc__lede {
+  font-size: var(--size-m);
+  color: var(--ink-muted);
+}
+
+/* Les numeros sont l'information : le parcours a quatre etapes, et c'est son
+   ordre qui compte. On les garde visibles plutot que de les remplacer par
+   des puces decoratives. */
+.doc__steps {
+  margin: 0 0 var(--space-5);
+  padding-left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.doc__steps > li::marker {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.doc__list {
+  margin: 0 0 var(--space-4);
+  padding-left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.doc__cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: var(--hairline) solid var(--border-strong);
+}
+
+/* `<a>` stylee en bouton : sans cela la cible reste celle d'un lien de
+   texte, sous le minimum de 24 px exige par WCAG 2.5.8. */
+a.btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* -- Constructeur RSSI (`rssi.html`) -------------------------------------- */
+
+.doc__pre {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3);
+  border: var(--hairline) solid var(--border-control);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: var(--size-xs);
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.rssi-card {
+  border: var(--hairline) solid var(--border-strong);
+  background: var(--paper);
+  padding: var(--space-4);
+  margin: var(--space-4) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.rssi-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+@media (min-width: 40rem) {
+  .rssi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.rssi-fieldset {
+  border: var(--hairline) solid var(--border-control);
+  padding: var(--space-3);
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rssi-fieldset > legend {
+  font-weight: 600;
+  font-size: var(--size-sm);
+  padding: 0 var(--space-1);
+}
+
+.rssi-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rssi-key {
+  display: block;
+  padding: var(--space-3);
+  border: var(--hairline) solid var(--border-strong);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: var(--size-sm);
+  word-break: break-all;
+  user-select: all;
+}
+
+.rssi-table-wrap {
+  overflow-x: auto;
+}
+
