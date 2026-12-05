@@ -27,6 +27,8 @@ import { copyToClipboard, overwriteClipboard } from '../core/clipboard-payload.t
 import { REPOSITORY_PATH } from '../config/legal.ts';
 import type { Persistence } from '../core/storage.ts';
 import { probeCapabilities, describeCapabilities, type HardwareCapabilities } from '../ocr/capabilities.ts';
+import { BrowserNerEngine, type NerEngine } from '../ner/ner-engine.ts';
+import { buildNerModal } from './views/ner-modal.ts';
 
 const RITA = {
   default: 'assets/rita/Rita_censured.webp',
@@ -52,6 +54,7 @@ export interface AppViewOptions {
   readonly persistence: Persistence;
   readonly network: NetworkAudit;
   readonly root: Document;
+  readonly ner?: NerEngine;
 }
 
 export class AppView {
@@ -68,6 +71,7 @@ export class AppView {
   readonly #app: AppController;
   readonly #persistence: Persistence;
   readonly #network: NetworkAudit;
+  readonly #ner: NerEngine;
   readonly #announcer: Announcer;
   readonly #modals: ModalHost;
 
@@ -116,6 +120,7 @@ export class AppView {
     this.#app = options.app;
     this.#persistence = options.persistence;
     this.#network = options.network;
+    this.#ner = options.ner ?? new BrowserNerEngine();
 
     const required = (id: string): HTMLElement => {
       const node = doc.getElementById(id);
@@ -269,6 +274,17 @@ export class AppView {
       announcer: this.#announcer,
       askText,
       confirm: (title, message, danger) => this.#modals.confirm(title, message, danger),
+      ner: this.#ner,
+      openNer: (opener) => {
+        this.#modals.show(
+          buildNerModal({
+            app: this.#app,
+            ner: this.#ner,
+            announcer: this.#announcer,
+          }),
+          opener,
+        );
+      },
     });
     this.#zoneRestore = new ZoneRestoreView({
       app: this.#app,
@@ -293,6 +309,9 @@ export class AppView {
 
     this.#app.subscribe((snapshot) => {
       this.#update(snapshot);
+    });
+    this.#ner.subscribe(() => {
+      this.#zoneSource.update(this.#app.snapshot());
     });
     for (const event of ['online', 'offline'] as const) {
       globalThis.addEventListener(event, () => {

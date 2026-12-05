@@ -29,6 +29,7 @@ import { copyToClipboard } from '../../core/clipboard-payload.ts';
 import { button, el, labelledField, replaceChildren } from '../dom.ts';
 import { tr } from '../i18n.ts';
 import { renderAnnotatedSource, renderRaw, sourceCounters } from '../preview.ts';
+import type { NerEngine } from '../../ner/ner-engine.ts';
 
 /** Zone marquee derriere le texte source. */
 interface BackdropMark {
@@ -48,6 +49,10 @@ export interface ZoneSourceDeps {
   ) => Promise<string | null>;
   /** Confirmation modale ; resout a `false` si l'utilisateur renonce. */
   readonly confirm: (title: string, message: string, danger?: boolean) => Promise<boolean>;
+  /** Moteur NER local optionnel (100 % debrayable). */
+  readonly ner?: NerEngine;
+  /** Ouvre la modale de configuration du NER local. */
+  readonly openNer?: (opener: HTMLElement) => void;
 }
 
 function abridge(text: string, max = 60): string {
@@ -63,6 +68,8 @@ export class ZoneSourceView {
   readonly #announcer: Announcer;
   readonly #askText: ZoneSourceDeps['askText'];
   readonly #confirm: ZoneSourceDeps['confirm'];
+  readonly #ner: NerEngine | undefined;
+  readonly #openNer: ((opener: HTMLElement) => void) | undefined;
 
   readonly #title = el('h2', {
     class: 'zone__title',
@@ -101,6 +108,7 @@ export class ZoneSourceView {
   #inputLabel: HTMLElement | null = null;
   #inputHint: HTMLElement | null = null;
   #analyzeButton!: HTMLButtonElement;
+  #nerButton: HTMLButtonElement | null = null;
   #copyButton!: HTMLButtonElement;
   #clearButton!: HTMLButtonElement;
   #addSelectionButton!: HTMLButtonElement;
@@ -126,6 +134,8 @@ export class ZoneSourceView {
     this.#announcer = deps.announcer;
     this.#askText = deps.askText;
     this.#confirm = deps.confirm;
+    this.#ner = deps.ner;
+    this.#openNer = deps.openNer;
 
     this.#previewToggle = button('Aperçu', {
       pressed: true,
@@ -213,6 +223,19 @@ export class ZoneSourceView {
         this.#analyze();
       },
     });
+    if (this.#openNer !== undefined) {
+      const openNer = this.#openNer;
+      this.#nerButton = button('NER : inactif', {
+        class: 'btn btn--small',
+        dataset: { nerTrigger: 'open' },
+        pressed: false,
+        onClick: (event) => {
+          const opener =
+            event.currentTarget instanceof HTMLElement ? event.currentTarget : this.#nerButton;
+          if (opener !== null) openNer(opener);
+        },
+      });
+    }
     this.#copyButton = button('Copier pour IA', {
       class: 'btn btn--primary',
       onClick: () => {
@@ -237,20 +260,22 @@ export class ZoneSourceView {
     this.#needsText.push(this.#analyzeButton, this.#copyButton, this.#clearButton);
 
     this.#modeGroup.append(this.#modeAnnotated, this.#modeRaw);
-    const head = el(
-      'div',
-      { class: 'zone__head' },
+    const headChildren: HTMLElement[] = [
       this.#title,
       this.#counters,
       this.#sampleButton,
       this.#pasteToggle,
       this.#analyzeButton,
+    ];
+    if (this.#nerButton !== null) headChildren.push(this.#nerButton);
+    headChildren.push(
       this.#previewToggle,
       this.#modeGroup,
       instructionLabel,
       this.#copyButton,
       this.#clearButton,
     );
+    const head = el('div', { class: 'zone__head' }, ...headChildren);
 
     this.#buildSelectionBar();
 
@@ -632,12 +657,55 @@ export class ZoneSourceView {
           ),
     );
 
+    if (snapshotBefore.prefs.nerEnabled && this.#ner !== undefined && analyse.trim() !== '') {
+      void this.#runNerPass(analyse, locale);
+    }
+
     if (found.length > 0) {
       this.#suggestionsPane.focus();
       return;
     }
     if (typeof this.#suggestionsPane.scrollIntoView === 'function') {
       this.#suggestionsPane.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  async #runNerPass(sourceText: string, locale: Locale): Promise<void> {
+    const ner = this.#ner;
+    if (ner === undefined) return;
+
+    try {
+      if (ner.status().phase === 'unloaded') {
+        const hasCache = await ner.hasCachedModel();
+        if (hasCache) {
+          await ner.tryLoadFromCache();
+        }
+      }
+      if (ner.status().phase !== 'ready') return;
+
+      const beforeCount = this.#app.snapshot().suggestions.length;
+      const nerCandidates = await ner.analyze(sourceText, locale);
+      if (this.#app.snapshot().sourceText !== sourceText) return;
+
+      const merged = this.#app.mergeExternalSuggestions(nerCandidates, sourceText);
+      const added = merged.length - beforeCount;
+      this.#analyzedText = sourceText;
+      this.#analyzedFound = merged.length;
+
+      if (added > 0) {
+        this.#announcer.announce(
+          tr(
+            locale,
+            `NER local : ${String(added)} suggestion${added > 1 ? 's' : ''} supplémentaire${added > 1 ? 's' : ''} à valider.`,
+            `Local NER: ${String(added)} additional suggestion${added === 1 ? '' : 's'} to review.`,
+          ),
+        );
+      }
+    } catch (err: unknown) {
+      const detail = err instanceof Error ? err.message : String(err);
+      this.#announcer.alert(
+        tr(locale, `NER local indisponible : ${detail}`, `Local NER unavailable: ${detail}`),
+      );
     }
   }
 
@@ -733,11 +801,36 @@ export class ZoneSourceView {
       locale === 'en'
         ? `Paste: ${pasteMode === 'markdown' ? 'Markdown' : 'Plain'}`
         : `Collage : ${pasteMode === 'markdown' ? 'Markdown' : 'Brut'}`;
+    this.#syncNerButton(snapshot.prefs.nerEnabled, locale);
 
     this.#syncCategories(snapshot);
     this.#renderBackdrop(snapshot);
     if (previewOn) this.#renderPreview(snapshot);
     this.#renderSuggestions(snapshot);
+  }
+
+  #syncNerButton(enabled: boolean, locale: Locale): void {
+    if (this.#nerButton === null) return;
+    const status = this.#ner?.status();
+    this.#nerButton.setAttribute('aria-pressed', String(enabled));
+    if (!enabled) {
+      this.#nerButton.textContent = tr(locale, 'NER : inactif', 'NER: off');
+      return;
+    }
+    if (status?.phase === 'loading') {
+      this.#nerButton.textContent = tr(locale, 'NER : chargement…', 'NER: loading…');
+      return;
+    }
+    if (status?.phase === 'ready') {
+      const backend = status.backend === 'webgpu' ? 'WebGPU' : 'WASM';
+      this.#nerButton.textContent = `NER : ${backend}`;
+      return;
+    }
+    if (status?.phase === 'error') {
+      this.#nerButton.textContent = tr(locale, 'NER : erreur', 'NER: error');
+      return;
+    }
+    this.#nerButton.textContent = tr(locale, 'NER : dossier requis', 'NER: link folder');
   }
 
   #syncCategories(snapshot: AppSnapshot): void {
@@ -874,19 +967,23 @@ export class ZoneSourceView {
     for (const suggestion of suggestions) {
       const position = rank;
       rank += 1;
+      const kindLabel =
+        suggestion.kind === 'NER'
+          ? suggestion.category
+          : detectorKindLabel(suggestion.kind, locale);
+      const confidenceLabel =
+        suggestion.kind === 'NER'
+          ? `NER · ${String(Math.round(suggestion.score * 100))} %`
+          : suggestion.confidence === 'high'
+            ? tr(locale, 'clé vérifiée', 'checksum verified')
+            : tr(locale, 'à vérifier', 'review');
       list.append(
         el(
           'li',
           { class: 'suggestion', dataset: { rank: String(position) } },
-          el('span', { class: 'suggestion__kind', text: detectorKindLabel(suggestion.kind, locale) }),
+          el('span', { class: 'suggestion__kind', text: kindLabel }),
           el('span', { class: 'suggestion__value', text: suggestion.value }),
-          el('span', {
-            class: 'counter',
-            text:
-              suggestion.confidence === 'high'
-                ? tr(locale, 'clé vérifiée', 'checksum verified')
-                : tr(locale, 'à vérifier', 'review'),
-          }),
+          el('span', { class: 'counter', text: confidenceLabel }),
           button(tr(locale, 'Baliser', 'Tag'), {
             class: 'btn btn--small btn--primary',
             label: tr(

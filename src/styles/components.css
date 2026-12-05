@@ -800,6 +800,46 @@
   font-weight: 600;
 }
 
+.ner-modal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ner-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ner-profile {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ner-profile__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.ner-profile__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--size-xs);
+  word-break: break-all;
+}
+
 .mono {
   font-family: var(--font-mono);
 }
