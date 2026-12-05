@@ -6,7 +6,7 @@
  * un panneau d'audit qui affiche « 0 requete » sans avoir compte ne vaut rien.
  */
 
-import { LEGAL, STORAGE_PURPOSES, missingLegalFields } from '../../config/legal.ts';
+import { LEGAL, REPOSITORY_PATH, STORAGE_PURPOSES, missingLegalFields } from '../../config/legal.ts';
 import type { Persistence } from '../../core/storage.ts';
 import type { HardwareCapabilities } from '../../ocr/capabilities.ts';
 import { el } from '../dom.ts';
@@ -314,7 +314,7 @@ export function legalModalBody(persistence: Persistence): Node[] {
     el(
       'p',
       { text:
-        'Occulter est mis à disposition gratuitement, « en l’état » (AS IS), sans garantie d’exhaustivité de détection, de disponibilité continue ni d’adéquation à un usage particulier. Les détections automatiques locales ne constituent qu’une aide technique : elles ne couvrent pas toutes les catégories de données personnelles (notamment les noms de personnes, raisons sociales ou adresses postales).' },
+        'Occulter est un outil d’hygiène de prompt destiné à réduire le risque résiduel avant un copier-coller vers une IA. Il ne constitue ni une solution infaillible ni un substitut à un DLP ou à une politique de sécurité. Il est mis à disposition gratuitement, « en l’état » (AS IS), sans garantie d’exhaustivité de détection, de disponibilité continue ni d’adéquation à un usage particulier. Les détections automatiques locales ne constituent qu’une aide technique : elles ne couvrent pas toutes les catégories de données personnelles (notamment les noms de personnes, raisons sociales ou adresses postales).' },
     ),
     el(
       'p',
@@ -332,8 +332,10 @@ export function legalModalBody(persistence: Persistence): Node[] {
     el('h3', { text: 'Licence et code source' }),
     el(
       'p',
-      { text:
-        'Cette application est distribuée sous la licence Apache, version 2.0. Vous pouvez en lire, reprendre et modifier le code, y compris en entreprise ; la licence comporte une clause de brevets explicite ainsi que ses clauses d’exclusion de garantie et de limitation de responsabilité. Son texte complet se trouve dans le fichier LICENSE du dépôt.' },
+      {},
+      'Cette application est distribuée sous la licence Apache, version 2.0. Code source public et auditable : ',
+      el('code', { text: REPOSITORY_PATH }),
+      '. Vous pouvez en lire, reprendre et modifier le code, y compris en entreprise ; la licence comporte une clause de brevets explicite ainsi que ses clauses d’exclusion de garantie et de limitation de responsabilité. Son texte complet se trouve dans le fichier LICENSE du dépôt.',
     ),
     el(
       'p',

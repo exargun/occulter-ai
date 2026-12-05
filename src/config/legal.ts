@@ -19,6 +19,15 @@ import { STORAGE_KEYS } from '../core/storage.ts';
 /** Marqueur litteral des champs non renseignes. */
 export const TODO = '[À COMPLÉTER AVANT MISE EN PROD]';
 
+/**
+ * Chemin public du depot open source, SANS schema `https://`.
+ *
+ * Conserver la forme nue preserve l'invariant « 0 URL externe dans dist/ »
+ * verifie par `scripts/verify-dist.ts`, tout en donnant aux RSSI et
+ * auditeurs un chemin directement copiable vers le code Apache 2.0.
+ */
+export const REPOSITORY_PATH = 'github.com/exargun/occulter-ai';
+
 export interface LegalConfig {
   /** Raison sociale ou nom de l'editeur. */
   readonly publisherName: string;

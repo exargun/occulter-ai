@@ -10,6 +10,11 @@ courts et stables — `Charles` devient `[PRENOM_1]` — avant que vous copiiez 
 texte dans l'outil d'IA de votre choix. Au retour, elle restitue les valeurs
 d'origine, même si le modèle a déformé les balises en chemin.
 
+> **Positionnement** : Occulter est un **outil d'hygiène de prompt** destiné à
+> réduire le risque résiduel avant un copier-coller vers une IA. Ce n'est ni une
+> solution infaillible, ni un substitut à un DLP ou à une politique de sécurité
+> d'entreprise : la relecture finale reste indispensable.
+
 ---
 
 ## Vérifier la promesse plutôt que la croire

@@ -63,12 +63,15 @@
       </p>
 
       <p class="note note--warning">
-        Le chiffrement protège le référentiel <strong>au repos et en transit</strong>
-        (partage de fichier, stockage navigateur, vol de poste). Il ne protège pas
-        contre un utilisateur autorisé qui, disposant de la clé, inspecterait la
-        mémoire vive par les outils de développement&nbsp;: c’est nécessaire au
-        fonctionnement même de l’anonymisation. Un référentiel côté navigateur est
-        une <strong>aide à la conformité</strong>, pas un contrôle exécutoire.
+        Occulter est un <strong>outil d’hygiène de prompt</strong> qui réduit le
+        risque résiduel&nbsp;: ce n’est ni une solution infaillible, ni un
+        substitut à un DLP ou à une politique de sécurité. Le chiffrement protège
+        le référentiel <strong>au repos et en transit</strong> (partage de
+        fichier, stockage navigateur, vol de poste). Il ne protège pas contre un
+        utilisateur autorisé qui, disposant de la clé, inspecterait la mémoire
+        vive par les outils de développement&nbsp;: c’est nécessaire au
+        fonctionnement même de l’anonymisation. Un référentiel côté navigateur
+        est une <strong>aide à la conformité</strong>, pas un contrôle exécutoire.
       </p>
 
       <h2>1. Constructeur local (dans votre navigateur)</h2>
@@ -100,8 +103,9 @@
         Pour une DSI qui souhaite alimenter le référentiel depuis son annuaire,
         son CRM ou sa CMDB sans saisie manuelle, le format
         <code>occulter.reference</code> v1 est ouvert et l’outillage de
-        scellement est distribué sous <strong>licence Apache 2.0</strong>. Toute
-        la chaîne peut tourner en interne, hors ligne, dans votre propre pipeline.
+        scellement est distribué sous <strong>licence Apache 2.0</strong>
+        (<code>github.com/exargun/occulter-ai</code>). Toute la chaîne peut
+        tourner en interne, hors ligne, dans votre propre pipeline.
       </p>
 
       <h3>Format source en clair (<code>occulter.reference</code> v1)</h3>
@@ -174,6 +178,82 @@ OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
         (gestionnaire de mots de passe d’équipe).
       </p>
 
+      <h2>3. Cycle de vie d’un référentiel</h2>
+
+      <ul class="doc__list">
+        <li>
+          <strong>Émission et échéance (<code>emisLe</code> / <code>valideJusquau</code>)</strong>&nbsp;:
+          chaque fichier porte une date d’émission et une date de fin de validité.
+          Passé <code>valideJusquau</code>, l’application signale explicitement que
+          le référentiel est expiré et invite l’utilisateur à importer la nouvelle
+          version.
+        </li>
+        <li>
+          <strong>Mise à jour sans rupture de balises</strong>&nbsp;: conservez les
+          identifiants <code>id</code> existants pour les entités maintenues et ne
+          tirez un nouvel <code>id</code> que pour les nouvelles règles. Les
+          numéros déjà attribués sur les postes restent cohérents d’une version à
+          l’autre.
+        </li>
+        <li>
+          <strong>Rotation de clé et révocation</strong>&nbsp;: en cas de départ
+          d’un collaborateur ou de doute sur la diffusion de la clé, ré-émettez
+          l’enveloppe avec une nouvelle clé aléatoire 256&nbsp;bits, diffusez le
+          nouveau fichier et la nouvelle clé via le gestionnaire d’équipe, puis
+          demandez aux postes de ré-importer le fichier (ce qui remplace
+          l’enveloppe précédente en local).
+        </li>
+      </ul>
+
+      <h2>4. Auditer Occulter en 5 minutes (checklist RSSI)</h2>
+
+      <p>
+        Aucune promesse n’a besoin d’être crue sur parole&nbsp;: quatre contrôles
+        reproductibles suffisent pour instruire une fiche outil en comité de
+        sécurité.
+      </p>
+
+      <ol class="doc__steps">
+        <li>
+          <h3>Contrôler les en-têtes HTTP et la CSP</h3>
+          <pre class="doc__pre"><code>curl --proto-default https -sI occulter-ai.com</code></pre>
+          <p>
+            Vérifiez la présence de <code>connect-src 'none'</code>,
+            <code>Referrer-Policy: no-referrer</code>,
+            <code>X-Frame-Options: DENY</code> et l’absence de tout script ou
+            traceur injecté dans le HTML servi.
+          </p>
+        </li>
+        <li>
+          <h3>Vérifier zéro requête réseau dans DevTools (F12)</h3>
+          <p>
+            Ouvrez l’onglet Réseau, cochez «&nbsp;Désactiver le cache&nbsp;»,
+            collez un texte, lancez l’analyse locale, importez un référentiel et
+            copiez le résultat&nbsp;: aucune requête ne doit apparaître après le
+            chargement initial.
+          </p>
+        </li>
+        <li>
+          <h3>Tester en mode hors connexion</h3>
+          <p>
+            Coupez le réseau (mode avion ou DevTools → Hors connexion)&nbsp;:
+            l’anonymisation, la ré-identification, le coffre chiffré et ce
+            constructeur continuent de fonctionner intégralement.
+          </p>
+        </li>
+        <li>
+          <h3>Reconstruire depuis les sources ou héberger en intranet</h3>
+          <p>
+            Le dépôt ouvert Apache&nbsp;2.0
+            (<code>github.com/exargun/occulter-ai</code>) se certifie localement
+            en une commande et produit un dossier statique autonome
+            <code>dist/</code> (~313&nbsp;ko, zéro backend, zéro URL externe),
+            déployable directement sur un intranet isolé&nbsp;:
+          </p>
+          <pre class="doc__pre"><code>npm ci &amp;&amp; npm run verify &amp;&amp; npm run verify:release</code></pre>
+        </li>
+      </ol>
+
       <p class="doc__cta">
         <a class="btn btn--primary" href="./index.html">Tester l’import dans Occulter</a>
         <a class="btn" href="./tutoriel.html">Lire le parcours complet</a>
@@ -181,7 +261,12 @@ OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
     </main>
 
     <footer class="colophon">
-      <span>Traitement local. Aucune règle saisie ici ne quitte votre navigateur.</span>
+      <span>
+        Traitement local — outil d’hygiène de prompt (non infaillible).
+        Open-source Apache&nbsp;2.0&nbsp;:
+        <code id="rssi-repo-path">github.com/exargun/occulter-ai</code>
+        <button type="button" class="btn btn--small" id="rssi-copy-repo">Copier le dépôt</button>
+      </span>
       <nav aria-label="Pied de page">
         <div class="colophon__links">
           <a class="btn btn--small" href="./tutoriel.html">Comment ça marche</a>

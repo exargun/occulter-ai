@@ -21,6 +21,7 @@ import {
   parseBulkRules,
 } from './core/reference-builder.ts';
 import { copyToClipboard } from './core/clipboard-payload.ts';
+import { REPOSITORY_PATH } from './config/legal.ts';
 import { Announcer } from './ui/a11y.ts';
 import { button, el, labelledField, replaceChildren } from './ui/dom.ts';
 
@@ -532,6 +533,19 @@ export function mountRssiBuilder(doc: Document = document): void {
 
   replaceChildren(host, card);
   renderRules();
+
+  const copyRepoBtn = doc.getElementById('rssi-copy-repo');
+  if (copyRepoBtn instanceof HTMLButtonElement) {
+    copyRepoBtn.addEventListener('click', () => {
+      void copyToClipboard(REPOSITORY_PATH).then((outcome) => {
+        if (outcome.ok) {
+          announcer?.announce(`Chemin du dépôt copié : ${REPOSITORY_PATH}`);
+        } else {
+          announcer?.alert(outcome.reason);
+        }
+      });
+    });
+  }
 }
 
 if (typeof document !== 'undefined') {

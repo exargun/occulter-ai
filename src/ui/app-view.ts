@@ -21,7 +21,8 @@ import {
   auditModalBody,
   legalModalBody,
 } from './views/info-modals.ts';
-import { overwriteClipboard } from '../core/clipboard-payload.ts';
+import { copyToClipboard, overwriteClipboard } from '../core/clipboard-payload.ts';
+import { REPOSITORY_PATH } from '../config/legal.ts';
 import type { Persistence } from '../core/storage.ts';
 import { probeCapabilities, describeCapabilities, type HardwareCapabilities } from '../ocr/capabilities.ts';
 
@@ -349,9 +350,25 @@ export class AppView {
   #buildColophon(host: HTMLElement): void {
     const nav = host.querySelector('#colophon-nav');
     host.prepend(
-      el('span', {
-        text: 'Traitement local. Aucun texte saisi ici ne quitte votre navigateur.',
-      }),
+      el(
+        'span',
+        {},
+        'Traitement local — outil d’hygiène de prompt (non infaillible). Open-source Apache 2.0 : ',
+        el('code', { text: REPOSITORY_PATH }),
+        ' ',
+        button('Copier le dépôt', {
+          class: 'btn btn--small',
+          onClick: () => {
+            void copyToClipboard(REPOSITORY_PATH).then((outcome) => {
+              if (outcome.ok) {
+                this.#announcer.announce(`Chemin du dépôt copié : ${REPOSITORY_PATH}`);
+              } else {
+                this.#announcer.alert(outcome.reason);
+              }
+            });
+          },
+        }),
+      ),
     );
     if (nav === null) return;
     replaceChildren(
