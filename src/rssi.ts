@@ -1125,7 +1125,7 @@ export function mountRssiBuilder(doc: Document = document): void {
     langFrBtn = button('FR', {
       class: 'btn btn--small',
       pressed: locale === 'fr',
-      label: 'Passer la page en français',
+      label: 'FR — Passer la page en français',
       onClick: () => {
         applyLocale('fr');
         announce('Page passée en français.');
@@ -1134,7 +1134,7 @@ export function mountRssiBuilder(doc: Document = document): void {
     langEnBtn = button('EN', {
       class: 'btn btn--small',
       pressed: locale === 'en',
-      label: 'Switch page to English',
+      label: 'EN — Switch page to English',
       onClick: () => {
         applyLocale('en');
         announce('Page switched to English.');

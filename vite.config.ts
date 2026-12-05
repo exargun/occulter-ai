@@ -20,37 +20,48 @@ function occulterOrtOfflinePlugin(): Plugin {
   return {
     name: 'occulter-ort-offline',
     transform(code, id) {
-      if (!id.includes('onnxruntime-web')) return null;
-      const next = code
-        .replaceAll(
-          'new URL("ort-wasm-simd-threaded.asyncify.wasm",import.meta.url)',
-          '({href:""})',
-        )
-        .replaceAll(
-          'https://web.dev/cross-origin-isolation-guide/',
-          'web.dev/cross-origin-isolation-guide/',
-        );
-      return next === code ? null : { code: next, map: null };
-    },
-    renderChunk(code) {
-      if (
-        !code.includes('https://web.dev/cross-origin-isolation-guide/') &&
-        !code.includes('https://rolldown.rs/in-depth/bundling-cjs#require-external-modules')
-      ) {
-        return null;
-      }
-      return {
-        code: code
+      if (id.includes('onnxruntime-web')) {
+        const next = code
+          .replaceAll(
+            'new URL("ort-wasm-simd-threaded.asyncify.wasm",import.meta.url)',
+            '({href:""})',
+          )
           .replaceAll(
             'https://web.dev/cross-origin-isolation-guide/',
             'web.dev/cross-origin-isolation-guide/',
-          )
-          .replaceAll(
-            'https://rolldown.rs/in-depth/bundling-cjs#require-external-modules',
-            'rolldown.rs/in-depth/bundling-cjs#require-external-modules',
-          ),
-        map: null,
-      };
+          );
+        return next === code ? null : { code: next, map: null };
+      }
+      if (id.includes('pdfjs-dist')) {
+        const next = code
+          .replaceAll('"http://example.com"', '"file:///"')
+          .replaceAll('"https://foo.bar"', '"file:///"')
+          .replaceAll('`http://${', '`file://${');
+        return next === code ? null : { code: next, map: null };
+      }
+      return null;
+    },
+    renderChunk(code) {
+      let next = code;
+      if (next.includes('https://web.dev/cross-origin-isolation-guide/')) {
+        next = next.replaceAll(
+          'https://web.dev/cross-origin-isolation-guide/',
+          'web.dev/cross-origin-isolation-guide/',
+        );
+      }
+      if (next.includes('https://rolldown.rs/in-depth/bundling-cjs#require-external-modules')) {
+        next = next.replaceAll(
+          'https://rolldown.rs/in-depth/bundling-cjs#require-external-modules',
+          'rolldown.rs/in-depth/bundling-cjs#require-external-modules',
+        );
+      }
+      if (next.includes('"http://example.com"')) {
+        next = next.replaceAll('"http://example.com"', '"file:///"');
+      }
+      if (next.includes('"https://foo.bar"')) {
+        next = next.replaceAll('"https://foo.bar"', '"file:///"');
+      }
+      return next === code ? null : { code: next, map: null };
     },
   };
 }

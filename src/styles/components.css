@@ -871,6 +871,29 @@
   word-break: break-all;
 }
 
+.ocr-dropzone {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: var(--hairline) dashed var(--border-control);
+  border-radius: var(--radius);
+  transition: background-color var(--motion) linear, border-color var(--motion) linear;
+}
+
+.ocr-dropzone[data-drag='over'] {
+  background: var(--highlight);
+  border-style: solid;
+  border-color: var(--border-strong);
+}
+
+.ocr-dropzone__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .mono {
   font-family: var(--font-mono);
 }

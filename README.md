@@ -42,6 +42,7 @@ RSSI** (`rssi.html`) et dans [SECURITY.md](SECURITY.md).
 | **Anonymiser** | Sélection à la souris ou au clavier (`Alt+Maj+B`), catégories prédéfinies ou créées à la volée, options casse et accents par entrée. Le texte déjà balisé est surligné dans le champ. Prévisualisation en direct (Annoté / Brut), y compris la consigne IA préfixée lorsqu'elle est cochée. |
 | **Détecter (déterministe)** | Heuristiques locales : e-mails, téléphones FR/internationaux (espaces insécables compris), IBAN, SIRET, SIREN, NIR, IPv4, URLs — chacune avec sa catégorie sémantique dédiée (`[SIRET_1]`, `[NIR_1]`, etc.). Clés de contrôle arithmétiques (Luhn, mod 97) pour éviter les faux positifs. Validation humaine systématique. |
 | **NER local optionnel** | Détection probabiliste des noms propres, sociétés et adresses en **WebGPU / WASM** dans un Web Worker dédié (`onnxruntime-web`), **100 % débrayable** (désactivé par défaut). Les fichiers ONNX + WASM sont chargés depuis un **dossier local** (cache OPFS optionnel) sans aucune requête réseau (`connect-src 'none'` intact). Suggestions à valider uniquement. |
+| **Document / Tiny OCR** | Extraction 100 % locale des **PDF natifs** (zéro modèle requis, `pdfjs-dist` hors réseau) et **Tiny OCR** optionnel sur images (PNG/JPEG/WebP) et PDF scannés via **SumoOCR tiny** (~1,8 Mo, Apache 2.0) ou **PP-OCRv5 Mobile Latin** (~12,7 Mo, Apache 2.0) dans un Web Worker ONNX dédié. |
 | **Import CSV / TSV** | Import simplifié de listes de valeurs dans les **Favoris** et dans le **Constructeur RSSI** (détection automatique du séparateur `,`/`;`/`\t` et des en-têtes FR/EN), avec aperçu et résolution explicite des conflits. |
 | **Coller riche** | Word, Outlook, Excel et web convertis en Markdown structuré, listes Word reconstruites comprises. Le HTML passe par un `DOMParser` inerte et n'atteint jamais le DOM. |
 | **Restituer** | Tolère les dérives des LLM : casse, espaces internes, échappements Markdown (`\[PRENOM\_1\]`), formatage englobant (`**[PRENOM_1]**`). Une balise inconnue est signalée et corrigeable, jamais remplacée au hasard. |
@@ -73,27 +74,29 @@ production.
 #### Auto-hébergement intranet / air-gapped
 
 1. Générez le livrable statique autonome (`npm run build`) ou récupérez l'archive
-   d'une release GitHub (`dist/` ~540 ko, zéro backend, zéro URL externe, chemins
-   relatifs `base: './'`).
+   d'une release GitHub (`dist/` ~2,1 Mo avec PDF.js paresseux, zéro backend, zéro
+   URL externe, chemins relatifs `base: './'`).
 2. Copiez le contenu de `dist/` sur votre serveur statique interne (Nginx,
    Apache, IIS, Cloudflare Pages, sous-chemin `/occulter/` accepté).
 3. Appliquez les en-têtes HTTP de `public/_headers` (un exemple Nginx prêt à
    l'emploi figure en commentaire dans ce fichier) et vérifiez dans `F12` que
    `Content-Security-Policy` déclare bien `connect-src 'none'`.
 
-#### Préparer un dossier de modèle NER local hors navigateur (optionnel)
+#### Préparer un dossier de modèle NER ou Tiny OCR local hors navigateur (optionnel)
 
 ```bash
-# Télécharge le modèle multilingue recommandé (nym-pii-multilingual q4, ~210 Mo, MIT)
-# + le runtime WASM local et génère un manifeste SHA-256 :
+# NER multilingue recommandé (nym-pii-multilingual q4, ~210 Mo, MIT) + WASM local :
 npm run ner:download -- --model nym-q4 --out ./modele-ner
 
-# Alternative Apache 2.0 (mBERT multilingue int8, ~185 Mo) :
-npm run ner:download -- --model mbert-q8 --out ./modele-ner
+# Tiny OCR recommandé pour images et PDF scannés (SumoOCR tiny, ~1,8 Mo, Apache 2.0) :
+npm run ocr:download -- --model sumo-tiny --out ./modele-ocr
+
+# Alternative haute précision FP32 WebGPU/WASM (PP-OCRv5 Mobile Latin, ~12,7 Mo, Apache 2.0) :
+npm run ocr:download -- --model ppocrv5-latin --out ./modele-ocr-v5
 ```
 
-Liez ensuite ce dossier depuis le bouton **NER** de l'interface (un guide pas à
-pas d'installation manuelle figure aussi dans la modale).
+Liez ensuite ce dossier depuis le bouton **NER** ou le panneau **Document / OCR**
+(un guide pas à pas d'installation manuelle figure aussi dans chaque modale).
 
 ### Portes de validation
 
@@ -105,13 +108,14 @@ npm run verify && npm run verify:release
 | --- | --- |
 | `npm run lint` | 0 erreur, 0 avertissement (`--max-warnings 0`) |
 | `npm run typecheck` | 0 erreur, TypeScript strict |
-| `npm test` | 540 tests (cœur, UI, CSV, NER, i18n, sécurité, accessibilité axe-core) |
+| `npm test` | 547 tests (cœur, UI, CSV, NER, OCR/PDF, i18n, sécurité, accessibilité axe-core) |
 | `npm audit --audit-level=moderate` | 0 vulnérabilité modérée ou supérieure, dépendances de développement incluses |
 | `npm run build` | Build Vite multi-pages (`index.html`, `tutoriel.html`, `how-it-works.html`, `rssi.html`) |
 | `npm run verify:dist` | 0 URL externe dans `dist/`, 3 sprites présents, OFL livrée, 0 référence cassée |
 | `npm run verify:release` | Identité légale complète, `LICENSE` et `NOTICE` conformes |
 | `npm run reference:seal -- <clair.json> <chiffre.json>` | Valide puis chiffre un référentiel RSSI `occulter.reference` v1 (clé aléatoire 256 bits ou `--phrase`) |
 | `npm run ner:download -- --model nym-q4 --out <dossier>` | Télécharge hors navigateur un modèle ONNX + runtime WASM local pour le NER optionnel |
+| `npm run ocr:download -- --model sumo-tiny --out <dossier>` | Télécharge hors navigateur un modèle Tiny OCR Apache 2.0 + runtime WASM local |
 
 ### Garanties techniques
 
@@ -184,6 +188,7 @@ the **CISO Space** (`rssi.html?lang=en`), the static guide
 | **Anonymize** | Mouse or keyboard selection (`Alt+Shift+B`), universal English categories (`[PERSON_1]`, `[COMPANY_1]`, `[PHONE_1]`, etc.) or custom categories on the fly, per-entry case and accent options, live Annotated/Raw preview including the prefixed AI instruction when enabled. |
 | **Deterministic scan** | Local heuristics: e-mail, phone, IBAN (ISO 13616 mod-97), IPv4, URLs — plus SIRET/SIREN/NIR in French mode (automatically disabled in English mode). Every suggestion requires explicit human approval. |
 | **Optional local NER** | Probabilistic detection of person names, organizations, and street addresses via **WebGPU / WASM** in a dedicated Web Worker (`onnxruntime-web`), **100% toggleable** (OFF by default). ONNX model + WASM binary load from a **local folder** (optional OPFS cache) with zero `fetch()` calls (`connect-src 'none'` preserved). Suggestion-only; human review required. |
+| **Document / Tiny OCR** | 100% local text extraction from **digital PDFs** (zero model required, offline `pdfjs-dist`) plus optional **Tiny OCR** for images (PNG/JPEG/WebP) and scanned PDFs via **SumoOCR tiny** (~1.8 MB, Apache 2.0) or **PP-OCRv5 Mobile Latin** (~12.7 MB, Apache 2.0) in a dedicated ONNX Web Worker. |
 | **CSV / TSV import** | Streamlined import into **Favorites** and the **CISO Reference builder** (auto-detects `,`/`;`/`\t` and FR/EN headers) with preview and explicit conflict resolution. |
 | **Rich paste** | Converts Word, Outlook, Excel, and web clipboard HTML into structured Markdown via an inert `DOMParser` (never injected into the DOM). |
 | **Restore** | Tolerates typical LLM drift (casing, inner spaces, Markdown escapes `\[PERSON\_1\]`, bold wrapping). Unrecognized tokens are flagged and fixable, never silently replaced. |
@@ -200,8 +205,8 @@ npm ci
 npm run verify && npm run verify:release
 ```
 
-1. `npm run build` outputs a self-contained static `dist/` folder (~540 KB, zero
-   backend, zero external URLs, relative paths via `base: './'`).
+1. `npm run build` outputs a self-contained static `dist/` folder (~2.1 MB with
+   lazy-loaded PDF.js, zero backend, zero external URLs, relative paths via `base: './'`).
 2. Copy `dist/` to any internal static web server (Nginx, Apache, IIS,
    Cloudflare Pages — subpath hosting such as `/occulter/` works out of the box).
 3. Apply the HTTP security headers from `public/_headers` (an equivalent Nginx
@@ -212,14 +217,17 @@ npm run dev      # local dev server (HMR, relaxed CSP)
 npm run preview  # serve dist/ under exact production CSP headers (connect-src 'none')
 ```
 
-#### Prepare a local NER model folder offline (optional)
+#### Prepare a local NER or Tiny OCR model folder offline (optional)
 
 ```bash
-# Recommended multilingual model (nym-pii-multilingual q4, ~210 MB, MIT) + local WASM runtime
+# Recommended multilingual NER model (nym-pii-multilingual q4, ~210 MB, MIT) + local WASM runtime
 npm run ner:download -- --model nym-q4 --out ./ner-model
 
-# Apache 2.0 alternative (mBERT multilingual int8, ~185 MB)
-npm run ner:download -- --model mbert-q8 --out ./ner-model
+# Recommended Tiny OCR for images & scanned PDFs (SumoOCR tiny, ~1.8 MB, Apache 2.0)
+npm run ocr:download -- --model sumo-tiny --out ./ocr-model
+
+# High-precision FP32 WebGPU/WASM alternative (PP-OCRv5 Mobile Latin, ~12.7 MB, Apache 2.0)
+npm run ocr:download -- --model ppocrv5-latin --out ./ocr-model-v5
 ```
 
 #### Seal an organization reference via CLI
@@ -243,7 +251,7 @@ Every commit passes `npm run verify && npm run verify:release`
   `RTCPeerConnection` / `window.open` (`scripts/verify-dist.ts`).
 - **Zero storage writes on page load** (`localStorage` / `sessionStorage`
   untouched until explicit user action).
-- **540 automated tests**, including WCAG 2.2 Level AA checked via `axe-core`
+- **547 automated tests**, including WCAG 2.2 Level AA checked via `axe-core`
   across both French and English interfaces.
 
 ---

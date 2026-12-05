@@ -16,6 +16,7 @@
     "headers:gen": "node security/write-headers-file.ts",
     "reference:seal": "node scripts/seal-reference.ts",
     "ner:download": "node scripts/download-ner-model.ts",
+    "ocr:download": "node scripts/download-ocr-model.ts",
     "verify:dist": "node scripts/verify-dist.ts",
     "verify:release": "node scripts/verify-release.ts",
     "verify": "npm run lint && npm run typecheck && npm test && npm run audit && npm run build && npm run verify:dist"
@@ -36,6 +37,7 @@
     "@fontsource/ibm-plex-mono": "5.3.0",
     "@fontsource/inter": "5.3.0",
     "@fontsource/newsreader": "5.3.0",
-    "onnxruntime-web": "1.31.1"
+    "onnxruntime-web": "1.31.1",
+    "pdfjs-dist": "6.5.438"
   }
 }
