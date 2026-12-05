@@ -16,7 +16,8 @@ import { NetworkAudit } from './ui/net-audit.ts';
 import { AppController } from './ui/app-controller.ts';
 import { AppView, preloadAssets } from './ui/app-view.ts';
 import { createBrowserPersistence } from './core/storage.ts';
-import { SAMPLE_TEXT } from './config/sample-text.ts';
+import { SAMPLE_TEXT, SAMPLE_TEXT_EN } from './config/sample-text.ts';
+import { parseLocaleParam } from './ui/i18n.ts';
 
 const network = new NetworkAudit();
 network.install();
@@ -29,6 +30,15 @@ const view = new AppView({ app, persistence, network, root: document });
 app.hydrate();
 
 /*
+ * `?lang=en` / `?lang=fr` : prioritaire sur la preference stockee, sans rien
+ * ecrire en stockage (invariant 3).
+ */
+const urlLocale = parseLocaleParam(window.location.search);
+if (urlLocale !== null) {
+  app.setTransientLocale(urlLocale);
+}
+
+/*
  * `#exemple` : la page tutoriel renvoie ici avec ce fragment pour que le
  * visiteur arrive sur un texte deja rempli, plutot que sur un champ vide.
  * `#mentions` : `tutoriel.html` et `rssi.html` renvoient ici pour garantir
@@ -38,12 +48,14 @@ app.hydrate();
  * stockage au chargement » : ni `setSourceText` ni `openLegalModal` n'ecrit
  * en stockage. Le fragment est consomme par `replaceState`.
  */
+const cleanUrl = `${window.location.pathname}${window.location.search}`;
 if (window.location.hash === '#exemple') {
-  app.setSourceText(SAMPLE_TEXT);
-  window.history.replaceState(null, '', window.location.pathname);
+  if (app.snapshot().prefs.locale === 'en') app.setSourceText(SAMPLE_TEXT_EN);
+  else app.setSourceText(SAMPLE_TEXT);
+  window.history.replaceState(null, '', cleanUrl);
 } else if (window.location.hash === '#mentions') {
   view.openLegalModal();
-  window.history.replaceState(null, '', window.location.pathname);
+  window.history.replaceState(null, '', cleanUrl);
 }
 
 preloadAssets();

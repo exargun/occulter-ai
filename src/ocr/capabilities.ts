@@ -195,21 +195,33 @@ export async function probeCapabilities(
   };
 }
 
-/** Phrase d'etat prete a afficher, en francais, factuelle. */
-export function describeCapabilities(caps: HardwareCapabilities): string {
+/** Phrase d'etat prete a afficher, factuelle, en francais ou en anglais. */
+export function describeCapabilities(
+  caps: HardwareCapabilities,
+  locale: 'fr' | 'en' = 'fr',
+): string {
   switch (caps.recommendedBackend) {
     case 'webgpu': {
-      const base = 'WebGPU prêt — module OCR local prévu en Lot 2';
+      const base =
+        locale === 'en'
+          ? 'WebGPU ready — local OCR module planned for Phase 2'
+          : 'WebGPU prêt — module OCR local prévu en Lot 2';
       return caps.webgpuAdapterInfo === null
         ? base
-        : `${base} (adaptateur : ${caps.webgpuAdapterInfo})`;
+        : locale === 'en'
+          ? `${base} (adapter: ${caps.webgpuAdapterInfo})`
+          : `${base} (adaptateur : ${caps.webgpuAdapterInfo})`;
     }
     case 'wasm':
-      return 'WebGPU indisponible — repli WASM prévu en Lot 2';
+      return locale === 'en'
+        ? 'WebGPU unavailable — WASM fallback planned for Phase 2'
+        : 'WebGPU indisponible — repli WASM prévu en Lot 2';
     case 'none':
       // Pas de « prévu en Lot 2 » ici : sur ce matériel, aucun moteur ne sera
       // exécutable, même au Lot 2. La phrase doit le dire plutôt que laisser
       // espérer une arrivée ultérieure.
-      return 'Ni WebGPU ni Web Worker — aucun moteur OCR exécutable sur ce navigateur, Lot 2 compris';
+      return locale === 'en'
+        ? 'Neither WebGPU nor Web Worker — no OCR engine can run in this browser, including Phase 2'
+        : 'Ni WebGPU ni Web Worker — aucun moteur OCR exécutable sur ce navigateur, Lot 2 compris';
   }
 }

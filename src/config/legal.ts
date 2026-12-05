@@ -15,6 +15,7 @@
  */
 
 import { STORAGE_KEYS } from '../core/storage.ts';
+import type { Locale } from '../core/types.ts';
 
 /** Marqueur litteral des champs non renseignes. */
 export const TODO = '[À COMPLÉTER AVANT MISE EN PROD]';
@@ -153,12 +154,14 @@ export function isLegallyComplete(config: LegalConfig = LEGAL): boolean {
  *
  * La direction d'import respecte la regle du depot : `src/config` -> `src/core`.
  */
-export const STORAGE_PURPOSES: readonly {
+export interface StoragePurpose {
   readonly key: string;
   readonly support: 'sessionStorage' | 'localStorage';
   readonly purpose: string;
   readonly lifetime: string;
-}[] = [
+}
+
+export const STORAGE_PURPOSES: readonly StoragePurpose[] = [
   {
     key: STORAGE_KEYS.session,
     support: 'sessionStorage',
@@ -184,7 +187,7 @@ export const STORAGE_PURPOSES: readonly {
     key: STORAGE_KEYS.prefs,
     support: 'localStorage',
     purpose:
-      "Vos préférences d'affichage : aperçu activé ou non, mode annoté ou brut, consigne IA, contraste maximal.",
+      "Vos préférences d'affichage : aperçu activé ou non, mode annoté ou brut, consigne IA, contraste maximal, langue.",
     lifetime: "Conservé jusqu’à effacement explicite de votre part.",
   },
   {
@@ -210,30 +213,68 @@ export const STORAGE_PURPOSES: readonly {
   },
 ];
 
+const STORAGE_PURPOSES_EN: readonly StoragePurpose[] = [
+  {
+    key: STORAGE_KEYS.session,
+    support: 'sessionStorage',
+    purpose:
+      'Temporary token registry for the active document, so re-identification still works after an accidental reload.',
+    lifetime: 'Cleared by the browser when the tab is closed.',
+  },
+  {
+    key: STORAGE_KEYS.favorites,
+    support: 'localStorage',
+    purpose:
+      'Recurring entities you chose to keep, stored in plaintext or encrypted with your passphrase.',
+    lifetime: 'Kept until you explicitly erase them.',
+  },
+  {
+    key: STORAGE_KEYS.favoriteCounters,
+    support: 'localStorage',
+    purpose:
+      'One integer per category so a new token never collides with an existing favorite. Contains no personal data.',
+    lifetime: 'Cleared together with favorites.',
+  },
+  {
+    key: STORAGE_KEYS.prefs,
+    support: 'localStorage',
+    purpose:
+      'Display preferences: preview toggle, annotated/raw mode, AI instruction prefix, max contrast, language.',
+    lifetime: 'Kept until you explicitly erase them.',
+  },
+  {
+    key: STORAGE_KEYS.referenceVault,
+    support: 'localStorage',
+    purpose:
+      'Your organization reference file, kept encrypted at rest. No rule is stored in plaintext. The decryption key lives in RAM only and disappears when the tab closes — by design.',
+    lifetime: 'Kept until you forget the reference.',
+  },
+  {
+    key: STORAGE_KEYS.referenceTokens,
+    support: 'localStorage',
+    purpose:
+      'Mapping between organization reference rule IDs and tokens assigned on this workstation. Holds no masked values or labels: only a random technical ID, a category, and a number.',
+    lifetime: 'Cleared when you forget the reference.',
+  },
+  {
+    key: STORAGE_KEYS.referenceCounters,
+    support: 'localStorage',
+    purpose:
+      'One integer per category so a token previously used by a reference rule is never reassigned to another value. Separate from favorite counters.',
+    lifetime: 'Kept even after forgetting the reference, for token monotonicity.',
+  },
+];
+
+export function storagePurposesForLocale(locale: Locale = 'fr'): readonly StoragePurpose[] {
+  return locale === 'en' ? STORAGE_PURPOSES_EN : STORAGE_PURPOSES;
+}
+
 /**
  * Durée de vie d'un support de stockage, pour les écrans qui doivent la dire.
- *
- * ## Pourquoi cette fonction existe
- *
- * Le panneau Registre écrivait sa propre phrase : « Purgés à la fermeture du
- * **navigateur**. » Le tableau des finalités, lui, dit « Effacé par le
- * navigateur à la fermeture de l'**onglet**. » Deux copies à la main d'un
- * seul fait, qui ne disent pas la même chose.
- *
- * Mesuré le 28 novembre 2026, navigateur jamais fermé : une clé écrite dans
- * `sessionStorage` d'un onglet, l'onglet fermé, un onglet neuf ouvert sur la
- * même origine -- la clé est absente. C'est donc l'onglet qui compte, et la
- * phrase du panneau était fausse **dans le sens permissif** : elle laissait
- * croire qu'on pouvait fermer l'onglet et retrouver son registre. Or le
- * registre temporaire est exactement ce qui permet de ré-identifier la
- * réponse de l'IA, après un aller-retour où l'utilisateur quitte
- * l'application.
- *
- * C'est l'invariant 9 : ce que l'interface affirme sur elle-même vient du
- * code, pas d'une copie. Les deux écrans lisent désormais la même chaîne.
  */
-export function storageLifetime(key: string): string {
-  const entry = STORAGE_PURPOSES.find((purpose) => purpose.key === key);
+export function storageLifetime(key: string, locale: Locale = 'fr'): string {
+  const table = storagePurposesForLocale(locale);
+  const entry = table.find((purpose) => purpose.key === key);
   if (entry === undefined) throw new Error(`finalité de stockage inconnue : ${key}`);
   return entry.lifetime;
 }

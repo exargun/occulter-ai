@@ -7,8 +7,10 @@
  */
 
 import type { AppController, AppSnapshot } from './app-controller.ts';
+import type { Locale } from '../core/types.ts';
 import { Announcer, matchesShortcut } from './a11y.ts';
 import { button, el, replaceChildren } from './dom.ts';
+import { localizedHref, tr } from './i18n.ts';
 import type { NetworkAudit } from './net-audit.ts';
 import { isDevServer } from './net-audit.ts';
 import { ZoneSourceView } from './views/zone-source.ts';
@@ -26,16 +28,6 @@ import { REPOSITORY_PATH } from '../config/legal.ts';
 import type { Persistence } from '../core/storage.ts';
 import { probeCapabilities, describeCapabilities, type HardwareCapabilities } from '../ocr/capabilities.ts';
 
-/**
- * Sprites Rita.
- *
- * Les trois `<img>` restent dans le DOM en permanence ; on n'en affiche qu'un.
- * Precharger via `new Image()` ne suffisait PAS : cela remplit le cache HTTP,
- * mais un serveur qui repond `304 Not Modified` force une revalidation, qui
- * echoue des que le reseau est coupe. Constate en recette, serveur arrete :
- * `Rita_masked.png`, justement le sprite du mode hors connexion, s'affichait
- * casse. Garder les trois noeuds decodes en memoire rend l'echange immunise.
- */
 const RITA = {
   default: 'assets/rita/Rita_censured.webp',
   analyzing: 'assets/rita/Rita_anonimized.webp',
@@ -46,11 +38,6 @@ function ritaUrl(name: keyof typeof RITA): string {
   return `${import.meta.env.BASE_URL}${RITA[name]}`;
 }
 
-/**
- * Sprite decoratif : `alt=""` et `aria-hidden`, parce qu'un libelle textuel
- * d'etat l'accompagne toujours (RGAA 1.2). Une image porteuse d'information
- * ET un texte equivalent produiraient une double lecture.
- */
 function ritaImage(name: keyof typeof RITA): HTMLImageElement {
   const image = el('img', {
     class: 'rita',
@@ -68,7 +55,6 @@ export interface AppViewOptions {
 }
 
 export class AppView {
-  /** Bouton de rangement du volet lateral, et la tranche qu'il laisse voir. */
   readonly #asideToggle = button('Ranger le volet', {
     class: 'btn btn--small aside__toggle',
     attrs: { 'aria-expanded': 'true', 'aria-controls': 'aside-content' },
@@ -76,7 +62,8 @@ export class AppView {
   readonly #asideRail = el('div', { class: 'aside__rail' });
   #asideContent: HTMLElement | null = null;
   #asideCollapsed = false;
-  #racine: ParentNode | null = null;
+  #racine: Document;
+  #locale: Locale = 'fr';
 
   readonly #app: AppController;
   readonly #persistence: Persistence;
@@ -96,10 +83,31 @@ export class AppView {
   readonly #ritaState = el('span', { class: 'masthead__tagline' });
   readonly #statusbar: HTMLElement;
   readonly #contrastButton: HTMLButtonElement;
+  readonly #langFrButton: HTMLButtonElement;
+  readonly #langEnButton: HTMLButtonElement;
+  readonly #langGroup: HTMLElement;
+  readonly #purgeButton: HTMLButtonElement;
+  readonly #auditButton: HTMLButtonElement;
+  readonly #ocrTitle = el('h2', {
+    class: 'panel__title',
+    text: 'Document / OCR',
+    attrs: { id: 'ocr-title' },
+  });
   readonly #ocrStatus = el('p', { class: 'muted' });
+  readonly #ocrNote = el('p', {
+    class: 'muted',
+    text: 'La reconnaissance de texte s’exécutera localement, dans ce navigateur. Aucun document ne sera téléversé.',
+  });
+  readonly #colophonLead = document.createTextNode(
+    'Traitement local — outil d’hygiène de prompt (non infaillible). Open-source Apache 2.0 : ',
+  );
+  readonly #copyRepoButton: HTMLButtonElement;
+  readonly #tutorialLink: HTMLAnchorElement;
+  readonly #rssiLink: HTMLAnchorElement;
+  readonly #legalButton: HTMLButtonElement;
+  readonly #accessibilityButton: HTMLButtonElement;
 
   #capabilities: HardwareCapabilities | null = null;
-  /** Vrai depuis la derniere purge, jusqu'a la prochaine saisie. */
   #purged = false;
 
   constructor(options: AppViewOptions) {
@@ -139,7 +147,113 @@ export class AppView {
         const next = !this.#app.snapshot().prefs.maxContrast;
         this.#app.setPreferences({ maxContrast: next });
         this.#announcer.announce(
-          next ? 'Contraste maximal activé, grain supprimé.' : 'Contraste standard rétabli.',
+          next
+            ? tr(this.#locale, 'Contraste maximal activé, grain supprimé.', 'Max contrast enabled, grain removed.')
+            : tr(this.#locale, 'Contraste standard rétabli.', 'Standard contrast restored.'),
+        );
+      },
+    });
+
+    this.#langFrButton = button('FR', {
+      class: 'btn btn--small',
+      pressed: true,
+      label: 'Passer l’interface en français',
+      onClick: () => {
+        this.#setLocale('fr');
+      },
+    });
+    this.#langEnButton = button('EN', {
+      class: 'btn btn--small',
+      pressed: false,
+      label: 'Switch interface to English',
+      onClick: () => {
+        this.#setLocale('en');
+      },
+    });
+    this.#langGroup = el(
+      'div',
+      { class: 'masthead__tools', attrs: { role: 'group', 'aria-label': 'Langue / Language' } },
+      this.#langFrButton,
+      this.#langEnButton,
+    );
+
+    this.#purgeButton = button('Purger la session', {
+      class: 'btn btn--small btn--danger',
+      onClick: () => {
+        void this.#purge();
+      },
+    });
+    this.#auditButton = button('Audit F12', {
+      class: 'btn btn--small',
+      onClick: (event) => {
+        const locale = this.#app.snapshot().prefs.locale;
+        this.#modals.show(
+          {
+            title: tr(
+              locale,
+              'Audit F12 — vérifier que rien ne sort',
+              'Audit F12 — verify zero outbound network',
+            ),
+            body: auditModalBody({
+              network: this.#network,
+              persistence: this.#persistence,
+              capabilities: this.#capabilities,
+              locale,
+            }),
+          },
+          event.currentTarget instanceof HTMLElement ? event.currentTarget : null,
+        );
+      },
+    });
+
+    this.#copyRepoButton = button('Copier le dépôt', {
+      class: 'btn btn--small',
+      onClick: () => {
+        const locale = this.#app.snapshot().prefs.locale;
+        void copyToClipboard(REPOSITORY_PATH, locale).then((outcome) => {
+          if (outcome.ok) {
+            this.#announcer.announce(
+              tr(
+                locale,
+                `Chemin du dépôt copié : ${REPOSITORY_PATH}`,
+                `Repository path copied: ${REPOSITORY_PATH}`,
+              ),
+            );
+          } else {
+            this.#announcer.alert(outcome.reason);
+          }
+        });
+      },
+    });
+
+    this.#tutorialLink = el('a', {
+      class: 'btn btn--small',
+      text: 'Comment ça marche',
+      attrs: { href: './tutoriel.html' },
+    });
+    this.#rssiLink = el('a', {
+      class: 'btn btn--small',
+      text: 'Espace RSSI',
+      attrs: { href: './rssi.html' },
+    });
+    this.#legalButton = button('Mentions légales & Confidentialité', {
+      class: 'btn btn--small',
+      onClick: (event) => {
+        this.openLegalModal(
+          event.currentTarget instanceof HTMLElement ? event.currentTarget : null,
+        );
+      },
+    });
+    this.#accessibilityButton = button('Accessibilité', {
+      class: 'btn btn--small',
+      onClick: (event) => {
+        const locale = this.#app.snapshot().prefs.locale;
+        this.#modals.show(
+          {
+            title: tr(locale, 'Accessibilité', 'Accessibility'),
+            body: accessibilityModalBody(locale),
+          },
+          event.currentTarget instanceof HTMLElement ? event.currentTarget : null,
         );
       },
     });
@@ -188,31 +302,62 @@ export class AppView {
     void this.#probeHardware();
   }
 
+  #setLocale(locale: Locale): void {
+    if (this.#app.snapshot().prefs.locale === locale) return;
+    this.#app.setPreferences({ locale });
+    this.#announcer.announce(
+      locale === 'en' ? 'Interface switched to English.' : 'Interface passée en français.',
+    );
+  }
+
+  #applyLocale(locale: Locale): void {
+    if (this.#locale === locale) return;
+    this.#locale = locale;
+    this.#modals.setLocale(locale);
+    this.#racine.documentElement.lang = locale;
+    this.#racine.title = tr(
+      locale,
+      'Occulter — anonymisation locale de prompts',
+      'Occulter — local zero-network prompt anonymizer',
+    );
+
+    const skip = this.#racine.querySelector<HTMLAnchorElement>('.skip-link');
+    if (skip !== null) {
+      skip.textContent = tr(locale, 'Aller au contenu principal', 'Skip to main content');
+    }
+
+    this.#purgeButton.textContent = tr(locale, 'Purger la session', 'Purge session');
+    this.#auditButton.textContent = 'Audit F12';
+    this.#contrastButton.textContent = tr(locale, 'Contraste max', 'Max contrast');
+    this.#ocrNote.textContent = tr(
+      locale,
+      'La reconnaissance de texte s’exécutera localement, dans ce navigateur. Aucun document ne sera téléversé.',
+      'Optical character recognition will run locally inside this browser. No document will ever be uploaded.',
+    );
+    if (this.#capabilities !== null) {
+      this.#ocrStatus.textContent = describeCapabilities(this.#capabilities, locale);
+    }
+
+    this.#colophonLead.textContent = tr(
+      locale,
+      'Traitement local — outil d’hygiène de prompt (non infaillible). Open-source Apache 2.0 : ',
+      '100% local processing — prompt-hygiene tool (not infallible). Open-source Apache 2.0: ',
+    );
+    this.#copyRepoButton.textContent = tr(locale, 'Copier le dépôt', 'Copy repo path');
+    this.#tutorialLink.textContent = tr(locale, 'Comment ça marche', 'How it works (FR)');
+    this.#rssiLink.textContent = tr(locale, 'Espace RSSI', 'CISO Space');
+    this.#rssiLink.setAttribute('href', localizedHref('./rssi.html', locale));
+    this.#legalButton.textContent = tr(
+      locale,
+      'Mentions légales & Confidentialité',
+      'Legal & Privacy',
+    );
+    this.#accessibilityButton.textContent = tr(locale, 'Accessibilité', 'Accessibility');
+    this.#setAsideCollapsed(this.#asideCollapsed);
+  }
+
   // -- Volet lateral -------------------------------------------------------
 
-  /**
-   * Volet escamotable en BANDEAU LATERAL.
-   *
-   * ## Ce qui avait ete fait de travers
-   *
-   * Le proprietaire demandait « un rabattement lateral en mode bandeau
-   * vertical qui se range sur un cote de l'ecran ». La premiere version avait
-   * livre un rideau qui remonte : le corps du seul panneau Registre passait en
-   * `hidden`, la colonne gardait sa largeur, et rien ne se rangeait sur le
-   * cote. Capture et fleches a l'appui, l'intention etait la largeur, pas la
-   * hauteur.
-   *
-   * ## Deux consequences sur la portee
-   *
-   * Le repli est monte ICI et non dans `RegistryPanelView` : le cadre dessine
-   * par le proprietaire englobe le Registre ET le panneau Document/OCR, et un
-   * panneau parmi deux ne peut pas retrecir une colonne de grille. C'est donc
-   * `<aside>` entier qui se replie, et le bouton a quitte le panneau.
-   *
-   * Le contenu replie passe en `hidden`, il n'est pas pousse hors de l'ecran
-   * par une transformation : un contenu translate reste dans l'ordre de
-   * tabulation, et l'usager perdrait le focus dans une zone invisible.
-   */
   #buildAside(host: HTMLElement): void {
     const contenu = el(
       'div',
@@ -227,7 +372,9 @@ export class AppView {
     this.#asideToggle.addEventListener('click', () => {
       this.#setAsideCollapsed(!this.#asideCollapsed);
       this.#announcer.announce(
-        this.#asideCollapsed ? 'Volet rangé sur le côté.' : 'Volet déplié.',
+        this.#asideCollapsed
+          ? tr(this.#locale, 'Volet rangé sur le côté.', 'Side panel collapsed.')
+          : tr(this.#locale, 'Volet déplié.', 'Side panel expanded.'),
       );
     });
     this.#setAsideCollapsed(false);
@@ -235,36 +382,50 @@ export class AppView {
 
   #setAsideCollapsed(collapsed: boolean): void {
     this.#asideCollapsed = collapsed;
-    const workbench = this.#racine?.querySelector('.workbench');
+    const workbench = this.#racine.querySelector('.workbench');
     if (workbench instanceof HTMLElement) {
       workbench.dataset['aside'] = collapsed ? 'range' : 'deplie';
     }
     this.#asideToggle.setAttribute('aria-expanded', String(!collapsed));
-    this.#asideToggle.textContent = collapsed ? 'Déplier le volet' : 'Ranger le volet';
+    this.#asideToggle.textContent = collapsed
+      ? tr(this.#locale, 'Déplier le volet', 'Expand panel')
+      : tr(this.#locale, 'Ranger le volet', 'Collapse panel');
     this.#asideToggle.title = collapsed
-      ? 'Déplier le registre et les modules'
-      : 'Ranger le registre sur le côté';
+      ? tr(this.#locale, 'Déplier le registre et les modules', 'Expand registry and modules')
+      : tr(this.#locale, 'Ranger le registre sur le côté', 'Collapse side registry');
     this.#asideRail.hidden = !collapsed;
     if (this.#asideContent !== null) this.#asideContent.hidden = collapsed;
   }
 
-  /** Resume lisible sur la tranche, quand le volet est range. */
   #updateAsideRail(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
     const referentiel = snapshot.entries.filter((e) => e.scope === 'reference').length;
     const favoris = snapshot.entries.filter((e) => e.scope === 'favorite').length;
     const temporaires = snapshot.entries.filter((e) => e.scope === 'temporary').length;
     const detail =
       referentiel > 0
-        ? `${String(referentiel)} règles du référentiel, ${String(favoris)} favoris et ${String(temporaires)} temporaires`
-        : `${String(favoris)} favoris et ${String(temporaires)} temporaires`;
+        ? tr(
+            locale,
+            `${String(referentiel)} règles du référentiel, ${String(favoris)} favoris et ${String(temporaires)} temporaires`,
+            `${String(referentiel)} reference rules, ${String(favoris)} favorites and ${String(temporaires)} temporary`,
+          )
+        : tr(
+            locale,
+            `${String(favoris)} favoris et ${String(temporaires)} temporaires`,
+            `${String(favoris)} favorites and ${String(temporaires)} temporary`,
+          );
     replaceChildren(
       this.#asideRail,
-      el('span', { class: 'aside__rail-label', text: 'Registre' }),
+      el('span', { class: 'aside__rail-label', text: tr(locale, 'Registre', 'Registry') }),
       el('span', {
         class: 'aside__rail-count',
         text: String(snapshot.entries.length),
         attrs: {
-          'aria-label': `${String(snapshot.entries.length)} entrées au registre, dont ${detail}`,
+          'aria-label': tr(
+            locale,
+            `${String(snapshot.entries.length)} entrées au registre, dont ${detail}`,
+            `${String(snapshot.entries.length)} registry entries, including ${detail}`,
+          ),
         },
       }),
     );
@@ -289,28 +450,9 @@ export class AppView {
       el(
         'div',
         { class: 'masthead__tools' },
-        button('Purger la session', {
-          class: 'btn btn--small btn--danger',
-          onClick: () => {
-            void this.#purge();
-          },
-        }),
-        button('Audit F12', {
-          class: 'btn btn--small',
-          onClick: (event) => {
-            this.#modals.show(
-              {
-                title: 'Audit F12 — vérifier que rien ne sort',
-                body: auditModalBody({
-                  network: this.#network,
-                  persistence: this.#persistence,
-                  capabilities: this.#capabilities,
-                }),
-              },
-              event.currentTarget instanceof HTMLElement ? event.currentTarget : null,
-            );
-          },
-        }),
+        this.#langGroup,
+        this.#purgeButton,
+        this.#auditButton,
         this.#contrastButton,
       ),
     );
@@ -322,26 +464,14 @@ export class AppView {
     return el(
       'section',
       { class: 'panel', attrs: { 'aria-labelledby': 'ocr-title' } },
-      el(
-        'div',
-        { class: 'panel__head' },
-        el('h2', { class: 'panel__title', text: 'Document / OCR', attrs: { id: 'ocr-title' } }),
-      ),
-      el(
-        'div',
-        { class: 'panel__body' },
-        this.#ocrStatus,
-        el('p', {
-          class: 'muted',
-          text: 'La reconnaissance de texte s’exécutera localement, dans ce navigateur. Aucun document ne sera téléversé.',
-        }),
-      ),
+      el('div', { class: 'panel__head' }, this.#ocrTitle),
+      el('div', { class: 'panel__body' }, this.#ocrStatus, this.#ocrNote),
     );
   }
 
   async #probeHardware(): Promise<void> {
     this.#capabilities = await probeCapabilities();
-    this.#ocrStatus.textContent = describeCapabilities(this.#capabilities);
+    this.#ocrStatus.textContent = describeCapabilities(this.#capabilities, this.#locale);
     this.#renderStatusbar(this.#app.snapshot());
   }
 
@@ -353,21 +483,10 @@ export class AppView {
       el(
         'span',
         {},
-        'Traitement local — outil d’hygiène de prompt (non infaillible). Open-source Apache 2.0 : ',
+        this.#colophonLead,
         el('code', { text: REPOSITORY_PATH }),
         ' ',
-        button('Copier le dépôt', {
-          class: 'btn btn--small',
-          onClick: () => {
-            void copyToClipboard(REPOSITORY_PATH).then((outcome) => {
-              if (outcome.ok) {
-                this.#announcer.announce(`Chemin du dépôt copié : ${REPOSITORY_PATH}`);
-              } else {
-                this.#announcer.alert(outcome.reason);
-              }
-            });
-          },
-        }),
+        this.#copyRepoButton,
       ),
     );
     if (nav === null) return;
@@ -376,49 +495,20 @@ export class AppView {
       el(
         'div',
         { class: 'colophon__links' },
-        /*
-         * Lien vers la page tutoriel, et non bouton : c'est une navigation,
-         * elle doit pouvoir s'ouvrir dans un onglet, se copier, s'indexer.
-         * Un `<button>` qui change `location` priverait l'utilisateur des
-         * trois, et un robot ne suivrait jamais la page.
-         */
-        el('a', {
-          class: 'btn btn--small',
-          text: 'Comment ça marche',
-          attrs: { href: './tutoriel.html' },
-        }),
-        el('a', {
-          class: 'btn btn--small',
-          text: 'Espace RSSI',
-          attrs: { href: './rssi.html' },
-        }),
-        button('Mentions légales & Confidentialité', {
-          class: 'btn btn--small',
-          onClick: (event) => {
-            this.openLegalModal(
-              event.currentTarget instanceof HTMLElement ? event.currentTarget : null,
-            );
-          },
-        }),
-        button('Accessibilité', {
-          class: 'btn btn--small',
-          onClick: (event) => {
-            this.#modals.show(
-              { title: 'Accessibilité', body: accessibilityModalBody() },
-              event.currentTarget instanceof HTMLElement ? event.currentTarget : null,
-            );
-          },
-        }),
+        this.#tutorialLink,
+        this.#rssiLink,
+        this.#legalButton,
+        this.#accessibilityButton,
       ),
     );
   }
 
-  /** Ouvre la modale Mentions legales & Confidentialite sans ecrire en stockage. */
   openLegalModal(returnFocus: HTMLElement | null = null): void {
+    const locale = this.#app.snapshot().prefs.locale;
     this.#modals.show(
       {
-        title: 'Mentions légales & Confidentialité',
-        body: legalModalBody(this.#persistence),
+        title: tr(locale, 'Mentions légales & Confidentialité', 'Legal & Privacy'),
+        body: legalModalBody(this.#persistence, locale),
       },
       returnFocus,
     );
@@ -427,32 +517,31 @@ export class AppView {
   // -- Barre d'etat ----------------------------------------------------------
 
   #renderStatusbar(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
     const tokens = snapshot.entries.length;
     const foreign = this.#network.count;
-    const gpu = this.#capabilities === null
-      ? 'SONDE...'
-      : this.#capabilities.webgpu
-        ? 'READY'
-        : 'UNAVAILABLE';
+    const gpu =
+      this.#capabilities === null
+        ? tr(locale, 'SONDE...', 'PROBING...')
+        : this.#capabilities.webgpu
+          ? 'READY'
+          : 'UNAVAILABLE';
 
-    // Le separateur est un vrai caractere et non un filet CSS : la barre doit
-    // rester lisible telle quelle quand un lecteur d'ecran la restitue d'un
-    // bloc, et quand elle s'empile en colonne sous 400 px.
     const segments = [
       isDevServer() ? 'LOCAL ONLY · DEV' : 'LOCAL ONLY',
-      `NET: ${foreign === 0 ? '0 B' : `${String(foreign)} APPEL(S)`}`,
-      `${String(tokens)} BALISES`,
+      `NET: ${foreign === 0 ? '0 B' : `${String(foreign)} ${tr(locale, 'APPEL(S)', 'CALL(S)')}`}`,
+      `${String(tokens)} ${tr(locale, 'BALISES', 'TOKENS')}`,
       `WEBGPU: ${gpu}`,
-      `COFFRE: ${snapshot.vault.toUpperCase()}`,
-      /*
-       * Le referentiel n'apparait que s'il existe, et VERROUILLE ne dit rien
-       * d'autre que lui-meme : ni organisation, ni nombre de regles, ni
-       * version. Tout cela est chiffre, et c'est coherent -- un referentiel
-       * verrouille ne doit pas reveler de qui il vient.
-       */
+      `${tr(locale, 'COFFRE', 'VAULT')}: ${snapshot.vault.toUpperCase()}`,
       ...(snapshot.reference === 'absent'
         ? []
-        : [`RSSI: ${snapshot.reference === 'locked' ? 'VERROUILLÉ' : 'ACTIF'}`]),
+        : [
+            `${tr(locale, 'RSSI', 'CISO')}: ${
+              snapshot.reference === 'locked'
+                ? tr(locale, 'VERROUILLÉ', 'LOCKED')
+                : tr(locale, 'ACTIF', 'ACTIVE')
+            }`,
+          ]),
     ];
     replaceChildren(
       this.#statusbar,
@@ -464,11 +553,6 @@ export class AppView {
 
   // -- Raccourcis ------------------------------------------------------------
 
-  /**
-   * Raccourcis Alt+Maj. On compare `event.code` et non `event.key` : sous
-   * Alt, plusieurs dispositions clavier produisent un `key` different de la
-   * lettre imprimee, et le raccourci deviendrait injoignable.
-   */
   #installShortcuts(doc: Document): void {
     doc.addEventListener('keydown', (event) => {
       if (this.#modals.isOpen) return;
@@ -477,7 +561,11 @@ export class AppView {
         event.preventDefault();
         const next = !this.#app.snapshot().prefs.previewOn;
         this.#app.setPreferences({ previewOn: next });
-        this.#announcer.announce(next ? 'Aperçu affiché.' : 'Aperçu masqué.');
+        this.#announcer.announce(
+          next
+            ? tr(this.#locale, 'Aperçu affiché.', 'Preview shown.')
+            : tr(this.#locale, 'Aperçu masqué.', 'Preview hidden.'),
+        );
         return;
       }
       if (matchesShortcut(event, 'KeyB')) {
@@ -489,22 +577,20 @@ export class AppView {
 
   // -- Correction d'une balise non reconnue -----------------------------------
 
-  /**
-   * Boîte de correction d'une balise que le registre ne reconnaît pas.
-   *
-   * Trois issues, dans l'ordre où elles servent : associer à une balise
-   * existante (le modèle a traduit ou renuméroté le jeton), remplacer par un
-   * texte libre (correction ponctuelle, sans toucher au registre), ou retirer
-   * la balise (le modèle a inventé un marqueur). Aucune ne modifie le
-   * registre : la correction ne vaut que pour cette réponse.
-   */
   #askOrphanResolution(token: string): Promise<OrphanResolution | null> {
-    const entries = this.#app.snapshot().entries;
-    const already = this.#app.snapshot().orphanOverrides.has(token);
+    const snapshot = this.#app.snapshot();
+    const locale = snapshot.prefs.locale;
+    const entries = snapshot.entries;
+    const already = snapshot.orphanOverrides.has(token);
 
     return this.#modals.ask<OrphanResolution>((settle) => {
       const select = el('select', { class: 'select', attrs: { id: 'orphan-entry' } });
-      select.append(el('option', { text: '— choisir une balise —', attrs: { value: '' } }));
+      select.append(
+        el('option', {
+          text: tr(locale, '— choisir une balise —', '— pick a token —'),
+          attrs: { value: '' },
+        }),
+      );
       for (const entry of entries) {
         select.append(
           el('option', {
@@ -521,14 +607,18 @@ export class AppView {
 
       const body: Node[] = [
         el('p', {
-          text: `Le modèle a produit ${token}, qui ne correspond à aucune balise active. Votre choix ne vaut que pour cette réponse : le registre n’est pas modifié, et toutes les occurrences de ${token} sont traitées d’un coup.`,
+          text: tr(
+            locale,
+            `Le modèle a produit ${token}, qui ne correspond à aucune balise active. Votre choix ne vaut que pour cette réponse : le registre n’est pas modifié, et toutes les occurrences de ${token} sont traitées d’un coup.`,
+            `The model produced ${token}, which does not match any active token. Your choice applies only to this reply: the registry is unchanged, and every occurrence of ${token} is updated at once.`,
+          ),
         }),
         el(
           'div',
           { class: 'field' },
           el('label', {
             class: 'field__label',
-            text: 'Associer à une balise du registre',
+            text: tr(locale, 'Associer à une balise du registre', 'Map to a registry entry'),
             attrs: { for: 'orphan-entry' },
           }),
           select,
@@ -538,7 +628,7 @@ export class AppView {
           { class: 'field' },
           el('label', {
             class: 'field__label',
-            text: 'Ou remplacer par un texte',
+            text: tr(locale, 'Ou remplacer par un texte', 'Or replace with custom text'),
             attrs: { for: 'orphan-text' },
           }),
           freeText,
@@ -549,33 +639,45 @@ export class AppView {
         body.push(
           el('p', {
             class: 'note',
-            text: 'Cette balise porte déjà une correction. La remplacer écrase la précédente.',
+            text: tr(
+              locale,
+              'Cette balise porte déjà une correction. La remplacer écrase la précédente.',
+              'This token already has a manual fix. Replacing it overwrites the previous one.',
+            ),
           }),
         );
       }
 
       const actions: HTMLElement[] = [
-        button('Associer', {
+        button(tr(locale, 'Associer', 'Map'), {
           class: 'btn btn--primary',
           onClick: () => {
             if (select.value === '') {
-              this.#announcer.alert('Choisissez une balise du registre, ou saisissez un texte.');
+              this.#announcer.alert(
+                tr(
+                  locale,
+                  'Choisissez une balise du registre, ou saisissez un texte.',
+                  'Pick a registry entry, or type replacement text.',
+                ),
+              );
               return;
             }
             settle({ kind: 'entry', entryId: select.value });
           },
         }),
-        button('Remplacer', {
+        button(tr(locale, 'Remplacer', 'Replace'), {
           class: 'btn',
           onClick: () => {
             if (freeText.value.trim() === '') {
-              this.#announcer.alert('Saisissez le texte de remplacement.');
+              this.#announcer.alert(
+                tr(locale, 'Saisissez le texte de remplacement.', 'Enter replacement text.'),
+              );
               return;
             }
             settle({ kind: 'text', value: freeText.value });
           },
         }),
-        button('Retirer la balise', {
+        button(tr(locale, 'Retirer la balise', 'Remove token'), {
           class: 'btn btn--danger',
           onClick: () => {
             settle({ kind: 'remove' });
@@ -585,7 +687,7 @@ export class AppView {
 
       if (already) {
         actions.push(
-          button('Annuler la correction', {
+          button(tr(locale, 'Annuler la correction', 'Undo fix'), {
             class: 'btn btn--small',
             onClick: () => {
               settle({ kind: 'cancel-override' });
@@ -594,33 +696,49 @@ export class AppView {
         );
       }
 
-      return { title: `Corriger ${token}`, body, actions };
+      return { title: tr(locale, `Corriger ${token}`, `Fix ${token}`), body, actions };
     });
   }
 
   // -- Purge d'urgence --------------------------------------------------------
 
   async #purge(): Promise<void> {
+    const locale = this.#app.snapshot().prefs.locale;
     const ok = await this.#modals.confirm(
-      'Purger la session ?',
-      'Les deux zones de texte et toutes les balises temporaires seront effacées immédiatement. Le coffre Favoris et le référentiel RSSI seront verrouillés, sans être détruits. Le presse-papiers sera écrasé.',
+      tr(locale, 'Purger la session ?', 'Purge session?'),
+      tr(
+        locale,
+        'Les deux zones de texte et toutes les balises temporaires seront effacées immédiatement. Le coffre Favoris et le référentiel RSSI seront verrouillés, sans être détruits. Le presse-papiers sera écrasé.',
+        'Both text fields and all temporary tokens will be cleared immediately. The Favorites vault and CISO reference will be locked (not deleted). The clipboard will be overwritten.',
+      ),
       true,
     );
     if (!ok) return;
 
     this.#app.purgeSession();
     this.#purged = true;
-    const clipboard = await overwriteClipboard();
+    const clipboard = await overwriteClipboard(locale);
     this.#announcer.alert(
       clipboard.ok
-        ? 'Session purgée. Presse-papiers écrasé, coffre verrouillé.'
-        : `Session purgée, coffre verrouillé. Presse-papiers non écrasé : ${clipboard.reason}`,
+        ? tr(
+            locale,
+            'Session purgée. Presse-papiers écrasé, coffre verrouillé.',
+            'Session purged. Clipboard overwritten, vault locked.',
+          )
+        : tr(
+            locale,
+            `Session purgée, coffre verrouillé. Presse-papiers non écrasé : ${clipboard.reason}`,
+            `Session purged, vault locked. Clipboard not overwritten: ${clipboard.reason}`,
+          ),
     );
   }
 
   // -- Rendu -----------------------------------------------------------------
 
   #update(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
+    this.#applyLocale(locale);
+
     if (snapshot.sourceText !== '' || snapshot.entries.length > 0) this.#purged = false;
     this.#zoneSource.update(snapshot);
     this.#zoneRestore.update(snapshot);
@@ -630,34 +748,29 @@ export class AppView {
 
     document.body.classList.toggle('contrast-max', snapshot.prefs.maxContrast);
     this.#contrastButton.setAttribute('aria-pressed', String(snapshot.prefs.maxContrast));
+    this.#langFrButton.setAttribute('aria-pressed', String(locale === 'fr'));
+    this.#langEnButton.setAttribute('aria-pressed', String(locale === 'en'));
 
     this.#updateRita(snapshot);
   }
 
-  /**
-   * Etat de la mascotte.
-   *
-   * L'image est purement decorative : le libelle textuel a cote porte
-   * l'information, donc `alt=""` et `aria-hidden` (RGAA 1.2). Une image
-   * porteuse d'information ET un texte equivalent produiraient une double
-   * lecture au lecteur d'ecran.
-   */
   #updateRita(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
     let name: keyof typeof RITA = 'default';
-    let label = 'Anonymisation active';
+    let label = tr(locale, 'Anonymisation active', 'Anonymization ready');
 
     if (!navigator.onLine) {
       name = 'locked';
-      label = 'Hors connexion — tout fonctionne';
+      label = tr(locale, 'Hors connexion — tout fonctionne', 'Offline — everything works');
     } else if (snapshot.vault === 'locked') {
       name = 'locked';
-      label = 'Coffre verrouillé';
+      label = tr(locale, 'Coffre verrouillé', 'Vault locked');
     } else if (this.#purged && snapshot.entries.length === 0 && snapshot.sourceText === '') {
       name = 'locked';
-      label = 'Session purgée';
+      label = tr(locale, 'Session purgée', 'Session purged');
     } else if (snapshot.suggestions.length > 0) {
       name = 'analyzing';
-      label = 'Candidats à valider';
+      label = tr(locale, 'Candidats à valider', 'Candidates to review');
     }
 
     for (const [key, image] of Object.entries(this.#ritaImages)) {
@@ -667,17 +780,7 @@ export class AppView {
   }
 }
 
-/**
- * Precharge les six fontes.
- *
- * Sans Service Worker, une fonte reclamee apres la coupure reseau echouerait.
- * Or le mode hors connexion est un scenario revendique : il faut que les six
- * fichiers soient demandes au demarrage, pas a la premiere glyphe affichee.
- * Les sprites, eux, sont maintenus dans le DOM (voir RITA ci-dessus).
- */
 export function preloadAssets(): void {
-  // jsdom n'implemente pas l'API Font Loading : on interroge l'objet, pas le
-  // type, qui la declare pourtant toujours presente.
   if (!('fonts' in document)) return;
   for (const family of ['Inter', 'Newsreader', 'IBM Plex Mono']) {
     for (const weight of ['400', '600']) {

@@ -26,7 +26,7 @@
     <script type="module" src="/src/rssi.ts"></script>
   </head>
   <body class="page-doc">
-    <a class="skip-link" href="#contenu">Aller au contenu principal</a>
+    <a class="skip-link" href="#contenu" data-i18n="skip">Aller au contenu principal</a>
 
     <header class="masthead">
       <div class="masthead__identity">
@@ -40,19 +40,19 @@
         />
         <div>
           <p class="masthead__title">Occulter</p>
-          <p class="masthead__tagline">Espace RSSI — référentiel chiffré</p>
+          <p class="masthead__tagline" data-i18n="tagline">Espace RSSI — référentiel chiffré</p>
         </div>
       </div>
       <nav class="masthead__tools" aria-label="Navigation">
-        <a class="btn btn--small" href="./tutoriel.html">Comment ça marche</a>
-        <a class="btn btn--small btn--primary" href="./index.html">Ouvrir l’outil</a>
+        <a class="btn btn--small" href="./tutoriel.html" data-i18n="navTutorial">Comment ça marche</a>
+        <a class="btn btn--small btn--primary" href="./index.html" data-i18n="navTool" data-localize-href="./index.html">Ouvrir l’outil</a>
       </nav>
     </header>
 
     <main class="doc" id="contenu">
-      <h1>Préparer un référentiel RSSI chiffré</h1>
+      <h1 data-i18n="h1">Préparer un référentiel RSSI chiffré</h1>
 
-      <p class="doc__lede">
+      <p class="doc__lede" data-i18n="lede">
         Un référentiel diffuse une liste d’actifs sensibles (clients stratégiques,
         noms de code, dirigeants, filiales) que chaque poste occulte
         automatiquement avant de copier un prompt vers une IA. Ici comme sur
@@ -62,7 +62,7 @@
         connexion.
       </p>
 
-      <p class="note note--warning">
+      <p class="note note--warning" data-i18n="warning">
         Occulter est un <strong>outil d’hygiène de prompt</strong> qui réduit le
         risque résiduel&nbsp;: ce n’est ni une solution infaillible, ni un
         substitut à un DLP ou à une politique de sécurité. Le chiffrement protège
@@ -74,9 +74,9 @@
         est une <strong>aide à la conformité</strong>, pas un contrôle exécutoire.
       </p>
 
-      <h2>1. Constructeur local (dans votre navigateur)</h2>
+      <h2 data-i18n="h2Builder">1. Constructeur local (dans votre navigateur)</h2>
 
-      <p>
+      <p data-i18n="builderIntro">
         Idéal pour un premier déploiement ou une mise à jour rapide sans rien
         installer. Les identifiants techniques des règles sont tirés au hasard
         (jamais dérivés des valeurs), et l’enveloppe est chiffrée en
@@ -97,9 +97,9 @@
         <p class="feedback" id="rssi-feedback" hidden></p>
       </section>
 
-      <h2>2. Intégration au SI de votre organisation (code &amp; CLI ouverts)</h2>
+      <h2 data-i18n="h2Si">2. Intégration au SI de votre organisation (code &amp; CLI ouverts)</h2>
 
-      <p>
+      <p data-i18n="siIntro">
         Pour une DSI qui souhaite alimenter le référentiel depuis son annuaire,
         son CRM ou sa CMDB sans saisie manuelle, le format
         <code>occulter.reference</code> v1 est ouvert et l’outillage de
@@ -108,7 +108,7 @@
         tourner en interne, hors ligne, dans votre propre pipeline.
       </p>
 
-      <h3>Format source en clair (<code>occulter.reference</code> v1)</h3>
+      <h3 data-i18n="h3Schema">Format source en clair (<code>occulter.reference</code> v1)</h3>
 
       <pre class="doc__pre"><code>{
   "format": "occulter.reference",
@@ -130,34 +130,34 @@
 }</code></pre>
 
       <ul class="doc__list">
-        <li>
+        <li data-i18n="schemaLi1">
           <strong>Identifiant <code>id</code> aléatoire et stable</strong>&nbsp;:
           tirez un identifiant au sort (jamais un hachage de la valeur) et
           conservez-le d’une version à l’autre afin que <code>[ENTREPRISE_1]</code>
           continue de désigner la même entité sur les postes déjà déployés.
         </li>
-        <li>
+        <li data-i18n="schemaLi2">
           <strong>Réglages par règle</strong>&nbsp;: <code>casse</code> et
           <code>accents</code> valent <code>"ignorer"</code> ou
           <code>"respecter"</code>. Un acronyme court (<code>ACME</code>) gagne
           souvent à respecter la casse.
         </li>
-        <li>
+        <li data-i18n="schemaLi3">
           <strong>Bornes vérifiées à l’import</strong>&nbsp;: 2&nbsp;Mio en
           clair, 20&nbsp;000 règles, 512 caractères par valeur,
           <code>kind: "literal"</code> uniquement en V1 (tout type inconnu fait
           refuser le fichier plutôt que de l’appliquer à moitié).
         </li>
-        <li>
+        <li data-i18n="schemaLi4">
           <strong>Option <code>verrouillerDesactivation</code></strong>&nbsp;:
           si <code>true</code>, l’utilisateur ne peut plus désactiver
           ponctuellement une règle du référentiel dans son interface.
         </li>
       </ul>
 
-      <h3>Chiffrement automatisé en ligne de commande</h3>
+      <h3 data-i18n="h3Cli">Chiffrement automatisé en ligne de commande</h3>
 
-      <p>
+      <p data-i18n="cliIntro">
         Le script <code>scripts/seal-reference.ts</code> valide le JSON source
         avec le même moteur que le navigateur, puis produit l’enveloppe chiffrée
         <code>occulter.reference.vault</code> v1 (Node.js 22+, aucune dépendance
@@ -171,31 +171,31 @@ npm run reference:seal -- referentiel-clair.json referentiel-chiffre.json
 OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
   npm run reference:seal -- referentiel-clair.json referentiel-chiffre.json --phrase</code></pre>
 
-      <p class="note">
+      <p class="note" data-i18n="keyNote">
         <strong>Diffusion de la clé</strong>&nbsp;: ne transmettez jamais la clé
         dans une URL (ni paramètre, ni fragment). Distribuez le fichier chiffré
         d’un côté (intranet, partage, mail) et la clé par un canal séparé
         (gestionnaire de mots de passe d’équipe).
       </p>
 
-      <h2>3. Cycle de vie d’un référentiel</h2>
+      <h2 data-i18n="h2Lifecycle">3. Cycle de vie d’un référentiel</h2>
 
       <ul class="doc__list">
-        <li>
+        <li data-i18n="lifeLi1">
           <strong>Émission et échéance (<code>emisLe</code> / <code>valideJusquau</code>)</strong>&nbsp;:
           chaque fichier porte une date d’émission et une date de fin de validité.
           Passé <code>valideJusquau</code>, l’application signale explicitement que
           le référentiel est expiré et invite l’utilisateur à importer la nouvelle
           version.
         </li>
-        <li>
+        <li data-i18n="lifeLi2">
           <strong>Mise à jour sans rupture de balises</strong>&nbsp;: conservez les
           identifiants <code>id</code> existants pour les entités maintenues et ne
           tirez un nouvel <code>id</code> que pour les nouvelles règles. Les
           numéros déjà attribués sur les postes restent cohérents d’une version à
           l’autre.
         </li>
-        <li>
+        <li data-i18n="lifeLi3">
           <strong>Rotation de clé et révocation</strong>&nbsp;: en cas de départ
           d’un collaborateur ou de doute sur la diffusion de la clé, ré-émettez
           l’enveloppe avec une nouvelle clé aléatoire 256&nbsp;bits, diffusez le
@@ -205,9 +205,9 @@ OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
         </li>
       </ul>
 
-      <h2>4. Auditer Occulter en 5 minutes (checklist RSSI)</h2>
+      <h2 data-i18n="h2Audit">4. Auditer Occulter en 5 minutes (checklist RSSI)</h2>
 
-      <p>
+      <p data-i18n="auditIntro">
         Aucune promesse n’a besoin d’être crue sur parole&nbsp;: quatre contrôles
         reproductibles suffisent pour instruire une fiche outil en comité de
         sécurité.
@@ -215,9 +215,9 @@ OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
 
       <ol class="doc__steps">
         <li>
-          <h3>Contrôler les en-têtes HTTP et la CSP</h3>
+          <h3 data-i18n="auditStep1Title">Contrôler les en-têtes HTTP et la CSP</h3>
           <pre class="doc__pre"><code>curl --proto-default https -sI occulter-ai.com</code></pre>
-          <p>
+          <p data-i18n="auditStep1Body">
             Vérifiez la présence de <code>connect-src 'none'</code>,
             <code>Referrer-Policy: no-referrer</code>,
             <code>X-Frame-Options: DENY</code> et l’absence de tout script ou
@@ -225,8 +225,8 @@ OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
           </p>
         </li>
         <li>
-          <h3>Vérifier zéro requête réseau dans DevTools (F12)</h3>
-          <p>
+          <h3 data-i18n="auditStep2Title">Vérifier zéro requête réseau dans DevTools (F12)</h3>
+          <p data-i18n="auditStep2Body">
             Ouvrez l’onglet Réseau, cochez «&nbsp;Désactiver le cache&nbsp;»,
             collez un texte, lancez l’analyse locale, importez un référentiel et
             copiez le résultat&nbsp;: aucune requête ne doit apparaître après le
@@ -234,16 +234,16 @@ OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
           </p>
         </li>
         <li>
-          <h3>Tester en mode hors connexion</h3>
-          <p>
+          <h3 data-i18n="auditStep3Title">Tester en mode hors connexion</h3>
+          <p data-i18n="auditStep3Body">
             Coupez le réseau (mode avion ou DevTools → Hors connexion)&nbsp;:
             l’anonymisation, la ré-identification, le coffre chiffré et ce
             constructeur continuent de fonctionner intégralement.
           </p>
         </li>
         <li>
-          <h3>Reconstruire depuis les sources ou héberger en intranet</h3>
-          <p>
+          <h3 data-i18n="auditStep4Title">Reconstruire depuis les sources ou héberger en intranet</h3>
+          <p data-i18n="auditStep4Body">
             Le dépôt ouvert Apache&nbsp;2.0
             (<code>github.com/exargun/occulter-ai</code>) se certifie localement
             en une commande et produit un dossier statique autonome
@@ -255,23 +255,22 @@ OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
       </ol>
 
       <p class="doc__cta">
-        <a class="btn btn--primary" href="./index.html">Tester l’import dans Occulter</a>
-        <a class="btn" href="./tutoriel.html">Lire le parcours complet</a>
+        <a class="btn btn--primary" href="./index.html" data-i18n="ctaTool" data-localize-href="./index.html">Tester l’import dans Occulter</a>
+        <a class="btn" href="./tutoriel.html" data-i18n="ctaTutorial">Lire le parcours complet</a>
       </p>
     </main>
 
     <footer class="colophon">
       <span>
-        Traitement local — outil d’hygiène de prompt (non infaillible).
-        Open-source Apache&nbsp;2.0&nbsp;:
+        <span data-i18n="footerLead">Traitement local — outil d’hygiène de prompt (non infaillible). Open-source Apache&nbsp;2.0&nbsp;:</span>
         <code id="rssi-repo-path">github.com/exargun/occulter-ai</code>
-        <button type="button" class="btn btn--small" id="rssi-copy-repo">Copier le dépôt</button>
+        <button type="button" class="btn btn--small" id="rssi-copy-repo" data-i18n="copyRepo">Copier le dépôt</button>
       </span>
       <nav aria-label="Pied de page">
         <div class="colophon__links">
-          <a class="btn btn--small" href="./tutoriel.html">Comment ça marche</a>
-          <a class="btn btn--small" href="./index.html#mentions">Mentions légales</a>
-          <a class="btn btn--small" href="./index.html">Retour à l’outil</a>
+          <a class="btn btn--small" href="./tutoriel.html" data-i18n="navTutorial">Comment ça marche</a>
+          <a class="btn btn--small" href="./index.html#mentions" data-i18n="navLegal" data-localize-href="./index.html#mentions">Mentions légales</a>
+          <a class="btn btn--small" href="./index.html" data-i18n="navBack" data-localize-href="./index.html">Retour à l’outil</a>
         </div>
       </nav>
     </footer>

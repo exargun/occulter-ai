@@ -23,7 +23,7 @@
  * entier par categorie n'est pas une donnee personnelle.
  */
 
-import type { Category, EntryScope, RegistryEntry } from './types.ts';
+import type { Category, EntryScope, Locale, RegistryEntry } from './types.ts';
 import { isValidCategory } from './tokens.ts';
 import type { CounterFloor } from './registry.ts';
 import { isVaultEnvelope, type VaultEnvelope } from './crypto-vault.ts';
@@ -188,6 +188,7 @@ export interface UiPreferences {
   readonly aiInstruction: boolean;
   readonly maxContrast: boolean;
   readonly pasteMode: 'markdown' | 'plain';
+  readonly locale: Locale;
 }
 
 export const DEFAULT_PREFERENCES: UiPreferences = {
@@ -196,6 +197,7 @@ export const DEFAULT_PREFERENCES: UiPreferences = {
   aiInstruction: false,
   maxContrast: false,
   pasteMode: 'markdown',
+  locale: 'fr',
 };
 
 // -- Validation defensive ---------------------------------------------------
@@ -273,12 +275,14 @@ export function parsePreferences(value: unknown): UiPreferences {
   if (!isRecord(value)) return DEFAULT_PREFERENCES;
   const previewMode = value['previewMode'];
   const pasteMode = value['pasteMode'];
+  const locale = value['locale'];
   return {
     previewOn: typeof value['previewOn'] === 'boolean' ? value['previewOn'] : DEFAULT_PREFERENCES.previewOn,
     previewMode: previewMode === 'raw' || previewMode === 'annotated' ? previewMode : DEFAULT_PREFERENCES.previewMode,
     aiInstruction: value['aiInstruction'] === true,
     maxContrast: value['maxContrast'] === true,
     pasteMode: pasteMode === 'plain' || pasteMode === 'markdown' ? pasteMode : DEFAULT_PREFERENCES.pasteMode,
+    locale: locale === 'en' || locale === 'fr' ? locale : DEFAULT_PREFERENCES.locale,
   };
 }
 

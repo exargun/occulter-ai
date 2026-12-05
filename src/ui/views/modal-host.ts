@@ -6,8 +6,10 @@
  * l'arriere-plan sont ainsi ecrits et testes une fois, pas six.
  */
 
+import type { Locale } from '../../core/types.ts';
 import { Modal } from '../a11y.ts';
 import { button, el, replaceChildren } from '../dom.ts';
+import { tr } from '../i18n.ts';
 
 export interface ModalHostOptions {
   readonly overlay: HTMLElement;
@@ -26,10 +28,15 @@ export class ModalHost {
   readonly #modal: Modal;
   readonly #dialog: HTMLElement;
   #titleId = 'modal-title';
+  #locale: Locale = 'fr';
 
   constructor(options: ModalHostOptions) {
     this.#dialog = options.dialog;
     this.#modal = new Modal(options);
+  }
+
+  setLocale(locale: Locale): void {
+    this.#locale = locale;
   }
 
   get isOpen(): boolean {
@@ -54,9 +61,9 @@ export class ModalHost {
     });
     this.#dialog.setAttribute('aria-labelledby', this.#titleId);
 
-    const closeButton = button('Fermer', {
+    const closeButton = button(tr(this.#locale, 'Fermer', 'Close'), {
       class: 'btn btn--small',
-      label: 'Fermer la fenêtre',
+      label: tr(this.#locale, 'Fermer la fenêtre', 'Close dialog'),
       onClick: () => {
         this.#modal.close();
       },
@@ -70,13 +77,6 @@ export class ModalHost {
     );
   }
 
-  /**
-   * Question generique : l'appelant construit le corps et les actions, et
-   * decide lui-meme avec quelle valeur la promesse se resout.
-   *
-   * Fermer par Echap, par la croix ou par le fond resout a `null` : une
-   * boite fermee sans choix n'est jamais un choix.
-   */
   ask<T>(build: (settle: (value: T) => void) => ModalContent): Promise<T | null> {
     return new Promise<T | null>((resolve) => {
       let settled = false;
@@ -95,7 +95,7 @@ export class ModalHost {
         ...content,
         actions: [
           ...(content.actions ?? []),
-          button('Annuler', {
+          button(tr(this.#locale, 'Annuler', 'Cancel'), {
             class: 'btn',
             onClick: () => {
               settle(null);
@@ -111,12 +111,6 @@ export class ModalHost {
     });
   }
 
-  /**
-   * Confirmation bloquante.
-   *
-   * Resout a `false` si l'utilisateur ferme par Echap ou par la croix : une
-   * action destructrice ne doit jamais etre validee par defaut.
-   */
   confirm(title: string, message: string, danger = false): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
       let settled = false;
@@ -126,20 +120,25 @@ export class ModalHost {
         resolve(value);
       };
 
-      const cancel = button('Annuler', {
+      const cancel = button(tr(this.#locale, 'Annuler', 'Cancel'), {
         class: 'btn',
         onClick: () => {
           settle(false);
           this.#modal.close();
         },
       });
-      const accept = button(danger ? 'Confirmer la suppression' : 'Confirmer', {
-        class: danger ? 'btn btn--danger' : 'btn btn--primary',
-        onClick: () => {
-          settle(true);
-          this.#modal.close();
+      const accept = button(
+        danger
+          ? tr(this.#locale, 'Confirmer la suppression', 'Confirm deletion')
+          : tr(this.#locale, 'Confirmer', 'Confirm'),
+        {
+          class: danger ? 'btn btn--danger' : 'btn btn--primary',
+          onClick: () => {
+            settle(true);
+            this.#modal.close();
+          },
         },
-      });
+      );
 
       this.#render({
         title,
@@ -147,8 +146,6 @@ export class ModalHost {
         actions: [cancel, accept],
       });
       this.#modal.open();
-      // Le focus part sur « Annuler » : l'option sure est celle qu'on atteint
-      // sans rien lire, et Entree ne doit jamais detruire par inadvertance.
       cancel.focus();
       this.#onCloseOnce(() => {
         settle(false);
@@ -156,34 +153,22 @@ export class ModalHost {
     });
   }
 
-  /**
-   * Demande une phrase de passe. Resout a `null` en cas d'annulation.
-   *
-   * `confirm` ajoute une seconde saisie. A n'activer qu'a la CREATION du
-   * coffre : une faute de frappe y est irrecuperable, puisque la phrase n'est
-   * stockee nulle part et qu'aucune entree en clair ne subsiste pour la
-   * verifier. Au deverrouillage, au contraire, une erreur est simplement
-   * refusee et l'utilisateur recommence : une confirmation n'y protegerait
-   * rien et doublerait la saisie.
-   */
   askPassphrase(
     title: string,
     message: string,
     options: { readonly confirm?: boolean } = {},
   ): Promise<string | null> {
     if (options.confirm !== true) {
-      return this.#askInput({ title, message, label: 'Phrase de passe', secret: true });
+      return this.#askInput({
+        title,
+        message,
+        label: tr(this.#locale, 'Phrase de passe', 'Passphrase'),
+        secret: true,
+      });
     }
     return this.#askNewPassphrase(title, message);
   }
 
-  /**
-   * Creation de phrase de passe : deux saisies qui doivent concorder.
-   *
-   * La validation est faite ICI et non par `required` / `pattern` : la CSP
-   * interdit `form-action`, il n'y a donc aucun `<form>` dans l'application
-   * et la validation native du navigateur ne se declenche jamais.
-   */
   #askNewPassphrase(title: string, message: string): Promise<string | null> {
     return new Promise<string | null>((resolve) => {
       let settled = false;
@@ -210,12 +195,12 @@ export class ModalHost {
         return { node, input };
       };
 
-      const first = field('Phrase de passe', 'vault-passphrase');
-      const second = field('Saisissez-la une seconde fois', 'vault-passphrase-confirm');
+      const first = field(tr(this.#locale, 'Phrase de passe', 'Passphrase'), 'vault-passphrase');
+      const second = field(
+        tr(this.#locale, 'Saisissez-la une seconde fois', 'Enter it a second time'),
+        'vault-passphrase-confirm',
+      );
 
-      // `role="alert"` et non `aria-live` sur un noeud deja present : le
-      // message n'existe pas tant qu'il n'y a pas d'erreur, et un `alert`
-      // insere est annonce, contrairement a une region creee a la volee.
       const error = el('p', { class: 'note note--warning', attrs: { role: 'alert' } });
       error.hidden = true;
 
@@ -227,14 +212,26 @@ export class ModalHost {
 
       const submit = (): void => {
         if (first.input.value === '') {
-          fail('La phrase de passe ne peut pas être vide.', first.input);
+          fail(
+            tr(
+              this.#locale,
+              'La phrase de passe ne peut pas être vide.',
+              'The passphrase cannot be empty.',
+            ),
+            first.input,
+          );
           return;
         }
         if (first.input.value !== second.input.value) {
-          // On vide la SECONDE seulement : retaper les deux a chaque faute de
-          // frappe pousse a choisir une phrase courte.
           second.input.value = '';
-          fail('Les deux saisies ne correspondent pas.', second.input);
+          fail(
+            tr(
+              this.#locale,
+              'Les deux saisies ne correspondent pas.',
+              'The two entries do not match.',
+            ),
+            second.input,
+          );
           return;
         }
         settle(first.input.value);
@@ -253,14 +250,17 @@ export class ModalHost {
         title,
         body: [el('p', { text: message }), first.node, second.node, error],
         actions: [
-          button('Annuler', {
+          button(tr(this.#locale, 'Annuler', 'Cancel'), {
             class: 'btn',
             onClick: () => {
               settle(null);
               this.#modal.close();
             },
           }),
-          button('Valider', { class: 'btn btn--primary', onClick: submit }),
+          button(tr(this.#locale, 'Valider', 'Confirm'), {
+            class: 'btn btn--primary',
+            onClick: submit,
+          }),
         ],
       });
       this.#modal.open();
@@ -271,15 +271,12 @@ export class ModalHost {
     });
   }
 
-  /**
-   * Demande une valeur texte. Remplace `window.prompt`, qui ne se met pas au
-   * style de l'application, que certains contextes d'affichage desactivent, et
-   * dont on ne maitrise ni l'etiquetage ni la restitution du focus.
-   */
   askText(
     title: string,
     message: string,
-    options: { readonly label: string; readonly value?: string } = { label: 'Valeur' },
+    options: { readonly label: string; readonly value?: string } = {
+      label: tr(this.#locale, 'Valeur', 'Value'),
+    },
   ): Promise<string | null> {
     return this.#askInput({
       title,
@@ -320,14 +317,14 @@ export class ModalHost {
         attrs: { for: inputId },
       });
 
-      const cancel = button('Annuler', {
+      const cancel = button(tr(this.#locale, 'Annuler', 'Cancel'), {
         class: 'btn',
         onClick: () => {
           settle(null);
           this.#modal.close();
         },
       });
-      const accept = button('Valider', {
+      const accept = button(tr(this.#locale, 'Valider', 'Confirm'), {
         class: 'btn btn--primary',
         onClick: () => {
           settle(input.value);
