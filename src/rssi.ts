@@ -20,6 +20,14 @@ import {
   defaultReferenceDates,
   parseBulkRules,
 } from './core/reference-builder.ts';
+import {
+  applyCsvReferenceImport,
+  parseCsvRules,
+  planCsvReferenceImport,
+  type CsvConflictResolution,
+  type CsvParseResult,
+  type CsvReferenceImportPlan,
+} from './core/csv-import.ts';
 import { copyToClipboard } from './core/clipboard-payload.ts';
 import { REPOSITORY_PATH } from './config/legal.ts';
 import { Announcer } from './ui/a11y.ts';
@@ -181,6 +189,17 @@ export function mountRssiBuilder(doc: Document = document): void {
       'aria-label': 'Charger un référentiel JSON en clair existant',
     },
   });
+
+  const importCsvInput = el('input', {
+    class: 'sr-only',
+    attrs: {
+      type: 'file',
+      accept: '.csv,.tsv,text/csv,text/tab-separated-values',
+      'aria-label': 'Importer des règles depuis un fichier CSV',
+    },
+  });
+  const csvConflictBox = el('div', { class: 'note note--warning' });
+  csvConflictBox.hidden = true;
 
   // -- Saisie en masse des regles ------------------------------------------
 
@@ -539,6 +558,242 @@ export function mountRssiBuilder(doc: Document = document): void {
     })();
   });
 
+  let pendingCsv: {
+    readonly parsed: CsvParseResult;
+    readonly plan: CsvReferenceImportPlan;
+  } | null = null;
+
+  const clearPendingCsv = (): void => {
+    pendingCsv = null;
+    csvConflictBox.hidden = true;
+    replaceChildren(csvConflictBox);
+  };
+
+  const finalizeCsvImport = (
+    parsed: CsvParseResult,
+    plan: CsvReferenceImportPlan,
+    resolution: CsvConflictResolution,
+  ): void => {
+    const applied = applyCsvReferenceImport(rules, plan, resolution);
+    rules = [...applied.rules];
+    clearPendingCsv();
+    invalidateSealed();
+    renderRules();
+
+    if (parsed.issues.length > 0) {
+      showErrors(
+        parsed.issues.map((issue) =>
+          tr(
+            locale,
+            `CSV ligne ${String(issue.line)} : ${issue.reason}`,
+            `CSV line ${String(issue.line)}: ${issue.reason}`,
+          ),
+        ),
+      );
+    }
+
+    const parts: string[] = [
+      tr(locale, `${String(applied.added)} ajoutée(s)`, `${String(applied.added)} added`),
+    ];
+    if (applied.updated > 0) {
+      parts.push(
+        tr(
+          locale,
+          `${String(applied.updated)} mise(s) à jour (identifiants conservés)`,
+          `${String(applied.updated)} updated (IDs preserved)`,
+        ),
+      );
+    }
+    if (applied.skippedDuplicates > 0) {
+      parts.push(
+        tr(
+          locale,
+          `${String(applied.skippedDuplicates)} doublon(s) ignoré(s)`,
+          `${String(applied.skippedDuplicates)} duplicate(s) skipped`,
+        ),
+      );
+    }
+    if (applied.skippedConflicts > 0) {
+      parts.push(
+        tr(
+          locale,
+          `${String(applied.skippedConflicts)} conflit(s) conservé(s)`,
+          `${String(applied.skippedConflicts)} conflict(s) kept as-is`,
+        ),
+      );
+    }
+
+    announce(
+      tr(
+        locale,
+        `Import CSV appliqué : ${parts.join(', ')}.`,
+        `CSV import applied: ${parts.join(', ')}.`,
+      ),
+    );
+  };
+
+  const renderCsvConflicts = (): void => {
+    if (pendingCsv === null) {
+      csvConflictBox.hidden = true;
+      replaceChildren(csvConflictBox);
+      return;
+    }
+
+    const { parsed, plan } = pendingCsv;
+    const MAX_PREVIEW = 8;
+    const nodes: Node[] = [
+      el('strong', {
+        text: tr(
+          locale,
+          `Conflits détectés lors de l’import CSV (${String(plan.conflicts.length)} conflit(s) avec le brouillon, ${String(plan.fresh.length)} nouvelle(s) règle(s))`,
+          `Conflicts detected during CSV import (${String(plan.conflicts.length)} conflict(s) with draft, ${String(plan.fresh.length)} new rule(s))`,
+        ),
+      }),
+    ];
+
+    if (plan.conflicts.length > 0) {
+      const items = plan.conflicts.slice(0, MAX_PREVIEW).map((c) =>
+        el('li', {
+          text:
+            c.kind === 'category'
+              ? tr(
+                  locale,
+                  `« ${c.incoming.value} » : existant ${c.existing.categorie} → CSV ${c.incoming.category}`,
+                  `“${c.incoming.value}”: existing ${c.existing.categorie} → CSV ${c.incoming.category}`,
+                )
+              : tr(
+                  locale,
+                  `« ${c.incoming.value} » (${c.existing.categorie}) : options casse/accents différentes dans le CSV`,
+                  `“${c.incoming.value}” (${c.existing.categorie}): different case/accent options in CSV`,
+                ),
+        }),
+      );
+      if (plan.conflicts.length > MAX_PREVIEW) {
+        items.push(
+          el('li', {
+            class: 'muted',
+            text: tr(
+              locale,
+              `… et ${String(plan.conflicts.length - MAX_PREVIEW)} autre(s) conflit(s).`,
+              `… and ${String(plan.conflicts.length - MAX_PREVIEW)} more conflict(s).`,
+            ),
+          }),
+        );
+      }
+      nodes.push(el('ul', { class: 'csv-list' }, ...items));
+    }
+
+    if (parsed.internalConflicts.length > 0) {
+      nodes.push(
+        el('p', {
+          class: 'muted',
+          text: tr(
+            locale,
+            `${String(parsed.internalConflicts.length)} conflit(s) interne(s) au CSV : la première occurrence a été retenue.`,
+            `${String(parsed.internalConflicts.length)} internal CSV conflict(s): first occurrence kept.`,
+          ),
+        }),
+      );
+    }
+
+    nodes.push(
+      el(
+        'div',
+        { class: 'rssi-actions' },
+        button(
+          tr(locale, 'Conserver les règles existantes', 'Keep existing rules'),
+          {
+            class: 'btn btn--primary btn--small',
+            dataset: { rssiCsvAction: 'keep' },
+            onClick: () => {
+              finalizeCsvImport(parsed, plan, 'keep-existing');
+            },
+          },
+        ),
+        button(
+          tr(
+            locale,
+            'Mettre à jour les conflits (identifiants conservés)',
+            'Update conflicts (keep rule IDs)',
+          ),
+          {
+            class: 'btn btn--small',
+            dataset: { rssiCsvAction: 'overwrite' },
+            onClick: () => {
+              finalizeCsvImport(parsed, plan, 'overwrite-conflicts');
+            },
+          },
+        ),
+        button(tr(locale, 'Annuler', 'Cancel'), {
+          class: 'btn btn--small',
+          dataset: { rssiCsvAction: 'cancel' },
+          onClick: () => {
+            clearPendingCsv();
+            announce(tr(locale, 'Import CSV annulé.', 'CSV import canceled.'));
+          },
+        }),
+      ),
+    );
+
+    csvConflictBox.hidden = false;
+    replaceChildren(csvConflictBox, ...nodes);
+  };
+
+  importCsvInput.addEventListener('change', () => {
+    void (async () => {
+      clearErrors();
+      clearPendingCsv();
+      const file = importCsvInput.files?.[0];
+      if (file === undefined) return;
+      importCsvInput.value = '';
+
+      const raw = await file.text();
+      const parsed = parseCsvRules(raw, {
+        defaultCategory: defaultCategorySelect.value,
+        defaultCaseInsensitive: bulkCaseBox.checked,
+        defaultAccentInsensitive: bulkAccentBox.checked,
+        locale,
+      });
+
+      if (parsed.rows.length === 0) {
+        const reasons =
+          parsed.issues.length > 0
+            ? parsed.issues.map((i) =>
+                tr(
+                  locale,
+                  `CSV ligne ${String(i.line)} : ${i.reason}`,
+                  `CSV line ${String(i.line)}: ${i.reason}`,
+                ),
+              )
+            : [
+                tr(
+                  locale,
+                  'Aucune règle exploitable dans ce fichier CSV.',
+                  'No valid rules found in this CSV file.',
+                ),
+              ];
+        showErrors(reasons);
+        return;
+      }
+
+      const plan = planCsvReferenceImport(rules, parsed.rows);
+      if (plan.conflicts.length > 0 || parsed.internalConflicts.length > 0) {
+        pendingCsv = { parsed, plan };
+        renderCsvConflicts();
+        announce(
+          tr(
+            locale,
+            `${String(plan.conflicts.length)} conflit(s) détecté(s) dans le CSV : choisissez une action.`,
+            `${String(plan.conflicts.length)} conflict(s) detected in CSV: choose an action.`,
+          ),
+        );
+        return;
+      }
+
+      finalizeCsvImport(parsed, plan, 'keep-existing');
+    })();
+  });
+
   const buildCurrentDraft = () =>
     buildReferenceJson({
       organisation: orgInput.value,
@@ -650,6 +905,13 @@ export function mountRssiBuilder(doc: Document = document): void {
     class: 'btn',
     onClick: addBulkRules,
   });
+  const importCsvBtn = button('Importer un fichier CSV…', {
+    class: 'btn btn--small',
+    dataset: { rssiCsvImport: 'open' },
+    onClick: () => {
+      importCsvInput.click();
+    },
+  });
   const modeLegend = el('legend', { text: 'Mode de chiffrement' });
   const modeRandomText = doc.createTextNode(
     'Clé aléatoire 256 bits rendue en base 32 lisible (recommandé)',
@@ -690,7 +952,8 @@ export function mountRssiBuilder(doc: Document = document): void {
           el('label', { class: 'checkbox' }, bulkAccentBox, bulkAccentText),
         ),
       ),
-      el('div', { class: 'rssi-actions' }, addRulesBtn),
+      el('div', { class: 'rssi-actions' }, addRulesBtn, importCsvInput, importCsvBtn),
+      csvConflictBox,
     ),
     rulesSummary,
     rulesTableWrap,
@@ -763,6 +1026,14 @@ export function mountRssiBuilder(doc: Document = document): void {
         'Load an existing plaintext JSON reference',
       ),
     );
+    importCsvInput.setAttribute(
+      'aria-label',
+      tr(
+        next,
+        'Importer des règles depuis un fichier CSV',
+        'Import rules from a CSV file',
+      ),
+    );
     bulkArea.setAttribute(
       'placeholder',
       tr(
@@ -815,6 +1086,7 @@ export function mountRssiBuilder(doc: Document = document): void {
     bulkCaseText.textContent = tr(next, 'Casse ignorée', 'Ignore case');
     bulkAccentText.textContent = tr(next, 'Accents ignorés', 'Ignore accents');
     addRulesBtn.textContent = tr(next, 'Ajouter ces règles', 'Add rules');
+    importCsvBtn.textContent = tr(next, 'Importer un fichier CSV…', 'Import CSV file…');
     modeLegend.textContent = tr(next, 'Mode de chiffrement', 'Encryption mode');
     modeRandomText.textContent = tr(
       next,
@@ -840,6 +1112,7 @@ export function mountRssiBuilder(doc: Document = document): void {
     );
 
     populateCategorySelect(next);
+    renderCsvConflicts();
     renderRules();
     renderResult();
 

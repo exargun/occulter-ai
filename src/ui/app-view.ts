@@ -283,6 +283,7 @@ export class AppView {
       askPassphrase: (title, message, options) =>
         this.#modals.askPassphrase(title, message, options),
       askText,
+      askModal: (build) => this.#modals.ask(build),
     });
 
     this.#buildMasthead(masthead);

@@ -33,9 +33,19 @@ import {
   openEncryptedExport,
   parseFavoritesExport,
 } from '../../core/portability.ts';
+import {
+  applyCsvRegistryImport,
+  isLikelyCsvFile,
+  parseCsvRules,
+  planCsvRegistryImport,
+  type CsvConflictResolution,
+  type CsvImportPlan,
+  type CsvParseResult,
+} from '../../core/csv-import.ts';
 import type { VaultEnvelope } from '../../core/crypto-vault.ts';
 import { button, el, replaceChildren } from '../dom.ts';
 import { tr } from '../i18n.ts';
+import type { ModalContent } from './modal-host.ts';
 
 export interface RegistryPanelDeps {
   readonly app: AppController;
@@ -52,6 +62,7 @@ export interface RegistryPanelDeps {
     message: string,
     options: { readonly label: string; readonly value?: string },
   ) => Promise<string | null>;
+  readonly askModal: <T>(build: (settle: (value: T) => void) => ModalContent) => Promise<T | null>;
 }
 
 function vaultLabel(vault: AppSnapshot['vault'], locale: Locale): string {
@@ -84,7 +95,11 @@ export class RegistryPanelView {
   readonly #listHost = el('div', {});
   readonly #fileInput = el('input', {
     class: 'sr-only',
-    attrs: { type: 'file', accept: 'application/json,.json', 'aria-label': 'Importer des favoris' },
+    attrs: {
+      type: 'file',
+      accept: 'application/json,.json,text/csv,.csv,text/tab-separated-values,.tsv',
+      'aria-label': 'Importer des favoris',
+    },
   });
   readonly #referenceInput = el('input', {
     class: 'sr-only',
@@ -233,6 +248,13 @@ export class RegistryPanelView {
       button(tr(locale, 'Importer', 'Import'), {
         dataset: { vault: 'import' },
         class: 'btn btn--small',
+        attrs: {
+          title: tr(
+            locale,
+            'Importer des favoris (fichier JSON ou CSV)',
+            'Import favorites (JSON or CSV file)',
+          ),
+        },
         onClick: () => {
           this.#fileInput.click();
         },
@@ -1115,7 +1137,13 @@ export class RegistryPanelView {
     if (file === undefined) return;
     this.#fileInput.value = '';
 
-    const parsed = parseFavoritesExport(await file.text());
+    const rawText = await file.text();
+    if (isLikelyCsvFile(file.name, rawText)) {
+      await this.#importCsvFile(rawText, locale);
+      return;
+    }
+
+    const parsed = parseFavoritesExport(rawText);
     if (parsed.kind === 'invalid') {
       this.#deps.announcer.alert(
         tr(locale, `Import refusé : ${parsed.reason}`, `Import rejected: ${parsed.reason}`),
@@ -1136,5 +1164,345 @@ export class RegistryPanelView {
         `Import complete: ${String(report.added)} added, ${String(report.merged)} merged, ${String(report.reindexed)} reindexed, ${String(report.rejected)} rejected.`,
       ),
     );
+  }
+
+  async #importCsvFile(rawText: string, locale: Locale): Promise<void> {
+    if (!this.#deps.app.canWriteFavorites()) {
+      this.#deps.announcer.alert(
+        tr(
+          locale,
+          'Déverrouillez le coffre Favoris avant d’importer un fichier CSV.',
+          'Unlock the Favorites vault before importing a CSV file.',
+        ),
+      );
+      return;
+    }
+
+    const parsed = parseCsvRules(rawText, {
+      defaultCategory: locale === 'en' ? 'OTHER' : 'AUTRE',
+      locale,
+    });
+
+    if (parsed.rows.length === 0) {
+      const detail =
+        parsed.issues[0] !== undefined
+          ? ` (${parsed.issues[0].reason})`
+          : '';
+      this.#deps.announcer.alert(
+        tr(
+          locale,
+          `Aucune règle exploitable dans ce fichier CSV${detail}.`,
+          `No valid rules found in this CSV file${detail}.`,
+        ),
+      );
+      return;
+    }
+
+    const plan = planCsvRegistryImport(this.#deps.app.registry, parsed.rows);
+    const resolution = await this.#confirmCsvImport(parsed, plan, locale);
+    if (resolution === null) return;
+
+    const report = applyCsvRegistryImport(this.#deps.app.registry, plan, resolution);
+    this.#deps.app.commitExternalRegistryChange();
+    await this.#deps.app.flush();
+
+    const parts: string[] = [
+      tr(locale, `${String(report.added)} ajoutés`, `${String(report.added)} added`),
+    ];
+    if (report.promoted > 0) {
+      parts.push(
+        tr(locale, `${String(report.promoted)} promus en favoris`, `${String(report.promoted)} promoted`),
+      );
+    }
+    if (report.updated > 0) {
+      parts.push(
+        tr(locale, `${String(report.updated)} mis à jour`, `${String(report.updated)} updated`),
+      );
+    }
+    if (report.skippedDuplicates > 0) {
+      parts.push(
+        tr(
+          locale,
+          `${String(report.skippedDuplicates)} doublons ignorés`,
+          `${String(report.skippedDuplicates)} duplicates skipped`,
+        ),
+      );
+    }
+    if (report.skippedConflicts > 0) {
+      parts.push(
+        tr(
+          locale,
+          `${String(report.skippedConflicts)} conflits conservés`,
+          `${String(report.skippedConflicts)} conflicts kept as-is`,
+        ),
+      );
+    }
+    if (report.skippedReferenceConflicts > 0) {
+      parts.push(
+        tr(
+          locale,
+          `${String(report.skippedReferenceConflicts)} couverts par le référentiel RSSI`,
+          `${String(report.skippedReferenceConflicts)} governed by CISO reference`,
+        ),
+      );
+    }
+
+    this.#deps.announcer.announce(
+      tr(locale, `Import CSV terminé : ${parts.join(', ')}.`, `CSV import complete: ${parts.join(', ')}.`),
+    );
+  }
+
+  #confirmCsvImport(
+    parsed: CsvParseResult,
+    plan: CsvImportPlan,
+    locale: Locale,
+  ): Promise<CsvConflictResolution | null> {
+    const MAX_PREVIEW = 8;
+
+    return this.#deps.askModal<CsvConflictResolution>((settle) => {
+      const body: Node[] = [];
+
+      const summaryItems: string[] = [
+        tr(
+          locale,
+          `Nouvelles entrées à ajouter : ${String(plan.fresh.length)}`,
+          `New entries to add: ${String(plan.fresh.length)}`,
+        ),
+      ];
+      if (plan.promotions.length > 0) {
+        summaryItems.push(
+          tr(
+            locale,
+            `Entrées temporaires promues en favoris (jeton conservé) : ${String(plan.promotions.length)}`,
+            `Temporary entries promoted to favorites (token preserved): ${String(plan.promotions.length)}`,
+          ),
+        );
+      }
+      if (plan.exactDuplicates.length > 0) {
+        summaryItems.push(
+          tr(
+            locale,
+            `Doublons exacts déjà présents (ignorés) : ${String(plan.exactDuplicates.length)}`,
+            `Exact duplicates already present (skipped): ${String(plan.exactDuplicates.length)}`,
+          ),
+        );
+      }
+      if (parsed.internalDuplicates > 0) {
+        summaryItems.push(
+          tr(
+            locale,
+            `Doublons internes au CSV fusionnés : ${String(parsed.internalDuplicates)}`,
+            `Internal CSV duplicates merged: ${String(parsed.internalDuplicates)}`,
+          ),
+        );
+      }
+
+      body.push(
+        el(
+          'ul',
+          { class: 'csv-list' },
+          ...summaryItems.map((text) => el('li', { text })),
+        ),
+      );
+
+      if (plan.referenceConflicts.length > 0) {
+        const refList = el(
+          'ul',
+          { class: 'csv-list' },
+          ...plan.referenceConflicts.slice(0, MAX_PREVIEW).map((item) =>
+            el('li', {
+              text: tr(
+                locale,
+                `« ${item.incoming.value} » — déjà régi par le référentiel RSSI (${item.existingToken}), ignoré.`,
+                `“${item.incoming.value}” — already governed by the CISO reference (${item.existingToken}), skipped.`,
+              ),
+            }),
+          ),
+        );
+        body.push(
+          el(
+            'div',
+            { class: 'note' },
+            el('strong', {
+              text: tr(
+                locale,
+                `Référentiel RSSI prioritaire (${String(plan.referenceConflicts.length)})`,
+                `CISO reference takes precedence (${String(plan.referenceConflicts.length)})`,
+              ),
+            }),
+            refList,
+          ),
+        );
+      }
+
+      if (parsed.internalConflicts.length > 0) {
+        body.push(
+          el(
+            'div',
+            { class: 'note note--warning' },
+            el('strong', {
+              text: tr(
+                locale,
+                `Conflits internes au fichier CSV (${String(parsed.internalConflicts.length)}) — première occurrence retenue`,
+                `Conflicts inside the CSV file (${String(parsed.internalConflicts.length)}) — first occurrence kept`,
+              ),
+            }),
+            el(
+              'ul',
+              { class: 'csv-list' },
+              ...parsed.internalConflicts.slice(0, MAX_PREVIEW).map((c) =>
+                el('li', {
+                  text: tr(
+                    locale,
+                    `« ${c.value} » : ${c.firstCategory} (ligne ${String(c.firstLine)}) vs ${c.conflictingCategory} (ligne ${String(c.conflictingLine)})`,
+                    `“${c.value}”: ${c.firstCategory} (line ${String(c.firstLine)}) vs ${c.conflictingCategory} (line ${String(c.conflictingLine)})`,
+                  ),
+                }),
+              ),
+            ),
+          ),
+        );
+      }
+
+      if (parsed.issues.length > 0) {
+        body.push(
+          el(
+            'div',
+            { class: 'note note--warning' },
+            el('strong', {
+              text: tr(
+                locale,
+                `Lignes ignorées (${String(parsed.issues.length)})`,
+                `Skipped lines (${String(parsed.issues.length)})`,
+              ),
+            }),
+            el(
+              'ul',
+              { class: 'csv-list' },
+              ...parsed.issues.slice(0, MAX_PREVIEW).map((issue) =>
+                el('li', {
+                  text: tr(
+                    locale,
+                    `Ligne ${String(issue.line)} : ${issue.reason}`,
+                    `Line ${String(issue.line)}: ${issue.reason}`,
+                  ),
+                }),
+              ),
+            ),
+          ),
+        );
+      }
+
+      let resolution: CsvConflictResolution = 'keep-existing';
+
+      if (plan.conflicts.length > 0) {
+        const conflictList = el(
+          'ul',
+          { class: 'csv-list' },
+          ...plan.conflicts.slice(0, MAX_PREVIEW).map((conflict) =>
+            el('li', {
+              text:
+                conflict.kind === 'category'
+                  ? tr(
+                      locale,
+                      `« ${conflict.incoming.value} » : existant ${conflict.existingToken} → CSV ${conflict.incoming.category}`,
+                      `“${conflict.incoming.value}”: existing ${conflict.existingToken} → CSV ${conflict.incoming.category}`,
+                    )
+                  : tr(
+                      locale,
+                      `« ${conflict.incoming.value} » (${conflict.existingToken}) : options casse/accents différentes dans le CSV`,
+                      `“${conflict.incoming.value}” (${conflict.existingToken}): different case/accent options in CSV`,
+                    ),
+            }),
+          ),
+        );
+        if (plan.conflicts.length > MAX_PREVIEW) {
+          conflictList.append(
+            el('li', {
+              class: 'muted',
+              text: tr(
+                locale,
+                `… et ${String(plan.conflicts.length - MAX_PREVIEW)} autre(s) conflit(s).`,
+                `… and ${String(plan.conflicts.length - MAX_PREVIEW)} more conflict(s).`,
+              ),
+            }),
+          );
+        }
+
+        const keepRadio = el('input', {
+          attrs: { type: 'radio', name: 'csv-conflict-resolution', value: 'keep-existing' },
+        });
+        keepRadio.checked = true;
+        const overwriteRadio = el('input', {
+          attrs: { type: 'radio', name: 'csv-conflict-resolution', value: 'overwrite-conflicts' },
+        });
+
+        keepRadio.addEventListener('change', () => {
+          if (keepRadio.checked) resolution = 'keep-existing';
+        });
+        overwriteRadio.addEventListener('change', () => {
+          if (overwriteRadio.checked) resolution = 'overwrite-conflicts';
+        });
+
+        body.push(
+          el(
+            'div',
+            { class: 'note note--warning' },
+            el('strong', {
+              text: tr(
+                locale,
+                `${String(plan.conflicts.length)} conflit(s) avec vos entrées existantes`,
+                `${String(plan.conflicts.length)} conflict(s) with existing entries`,
+              ),
+            }),
+            conflictList,
+          ),
+          el(
+            'fieldset',
+            { class: 'csv-choice' },
+            el('legend', {
+              text: tr(locale, 'Stratégie de résolution', 'Conflict resolution'),
+            }),
+            el(
+              'label',
+              { class: 'checkbox' },
+              keepRadio,
+              tr(
+                locale,
+                'Conserver les entrées existantes (recommandé : préserve les balises déjà utilisées)',
+                'Keep existing entries (recommended: preserves tokens already in use)',
+              ),
+            ),
+            el(
+              'label',
+              { class: 'checkbox' },
+              overwriteRadio,
+              tr(
+                locale,
+                'Mettre à jour les entrées en conflit selon le CSV (un changement de catégorie attribue un nouvel indice)',
+                'Update conflicting entries from CSV (changing category allocates a fresh index)',
+              ),
+            ),
+          ),
+        );
+      }
+
+      const confirmBtn = button(
+        tr(locale, 'Appliquer l’import CSV', 'Apply CSV import'),
+        {
+          class: 'btn btn--primary',
+          dataset: { csvConfirm: 'apply' },
+          onClick: () => {
+            settle(resolution);
+          },
+        },
+      );
+
+      return {
+        title: tr(locale, 'Aperçu de l’import CSV', 'CSV import preview'),
+        body,
+        actions: [confirmBtn],
+      };
+    });
   }
 }

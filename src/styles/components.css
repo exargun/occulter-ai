@@ -775,6 +775,31 @@
   color: var(--stamp);
 }
 
+.csv-list {
+  margin: var(--space-2) 0 0;
+  padding-inline-start: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--size-sm);
+}
+
+.csv-choice {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.csv-choice > legend {
+  padding: 0 var(--space-2);
+  font-size: var(--size-sm);
+  font-weight: 600;
+}
+
 .mono {
   font-family: var(--font-mono);
 }
