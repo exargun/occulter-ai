@@ -102,7 +102,7 @@ La recette est à rejouer **sur l'hébergement réel**, en particulier :
 npm ci && npm run verify && npm run verify:release
 ```
 
-Doit donner : lint 0, typecheck 0, 512 tests verts, audit 0 vulnérabilité,
+Doit donner : lint 0, typecheck 0, 521 tests verts, audit 0 vulnérabilité,
 build, `verify-dist OK` et `verify-release OK`.
 
 ```bash
