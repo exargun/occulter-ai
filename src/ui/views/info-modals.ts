@@ -9,6 +9,7 @@
 import {
   LEGAL,
   REPOSITORY_PATH,
+  legalForLocale,
   missingLegalFields,
   storagePurposesForLocale,
 } from '../../config/legal.ts';
@@ -387,27 +388,28 @@ export function legalModalBody(persistence: Persistence, locale: Locale = 'fr'):
     }),
   );
 
+  const legal = legalForLocale(locale);
   nodes.push(
     el('h3', { text: tr(locale, 'Éditeur', 'Publisher') }),
     table(
       locale === 'en' ? ['Field', 'Value'] : ['Champ', 'Valeur'],
       [
-        row([tr(locale, 'Éditeur', 'Publisher'), LEGAL.publisherName]),
-        row([tr(locale, 'Forme juridique', 'Legal status'), LEGAL.publisherLegalForm]),
-        row([tr(locale, 'Adresse', 'Address'), LEGAL.publisherAddress]),
-        row([tr(locale, 'Contact', 'Contact'), LEGAL.publisherEmail]),
-        row([tr(locale, 'Téléphone', 'Phone'), LEGAL.publisherPhone]),
-        row([tr(locale, 'Directeur de la publication', 'Publication director'), LEGAL.publicationDirector]),
-        row([tr(locale, 'Immatriculation', 'Registration'), LEGAL.publisherRegistration]),
+        row([tr(locale, 'Éditeur', 'Publisher'), legal.publisherName]),
+        row([tr(locale, 'Forme juridique', 'Legal status'), legal.publisherLegalForm]),
+        row([tr(locale, 'Adresse', 'Address'), legal.publisherAddress]),
+        row([tr(locale, 'Contact', 'Contact'), legal.publisherEmail]),
+        row([tr(locale, 'Téléphone', 'Phone'), legal.publisherPhone]),
+        row([tr(locale, 'Directeur de la publication', 'Publication director'), legal.publicationDirector]),
+        row([tr(locale, 'Immatriculation', 'Registration'), legal.publisherRegistration]),
       ],
     ),
     el('h3', { text: tr(locale, 'Hébergeur', 'Hosting provider') }),
     table(
       locale === 'en' ? ['Field', 'Value'] : ['Champ', 'Valeur'],
       [
-        row([tr(locale, 'Hébergeur', 'Host'), LEGAL.hostName]),
-        row([tr(locale, 'Adresse', 'Address'), LEGAL.hostAddress]),
-        row([tr(locale, 'Téléphone', 'Phone'), LEGAL.hostPhone]),
+        row([tr(locale, 'Hébergeur', 'Host'), legal.hostName]),
+        row([tr(locale, 'Adresse', 'Address'), legal.hostAddress]),
+        row([tr(locale, 'Téléphone', 'Phone'), legal.hostPhone]),
       ],
     ),
     el('h3', { text: tr(locale, 'Vos droits', 'Your rights') }),

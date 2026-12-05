@@ -92,5 +92,6 @@ export const CACHE_RULES: readonly (readonly [string, string])[] = [
   ['/', 'public, max-age=0, must-revalidate'],
   ['/index.html', 'public, max-age=0, must-revalidate'],
   ['/tutoriel.html', 'public, max-age=0, must-revalidate'],
+  ['/how-it-works.html', 'public, max-age=0, must-revalidate'],
   ['/rssi.html', 'public, max-age=0, must-revalidate'],
 ] as const;

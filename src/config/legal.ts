@@ -108,6 +108,21 @@ export const LEGAL: LegalConfig = {
   accessibilityAuditDate: '2026-11-27',
 };
 
+const LEGAL_EN: LegalConfig = {
+  ...LEGAL,
+  publisherLegalForm: 'Individual — non-commercial personal publisher',
+  publisherAddress:
+    'Not published — non-commercial individual publisher; identity provided to host (French LCEN)',
+  publisherPhone: 'Not provided — contact by email',
+  publisherRegistration: 'Not applicable — non-commercial individual publisher',
+  hostAddress: '101 Townsend Street, San Francisco, CA 94107, United States',
+};
+
+/** Identite legale dans la langue d'affichage courante. */
+export function legalForLocale(locale: Locale = 'fr'): LegalConfig {
+  return locale === 'en' ? LEGAL_EN : LEGAL;
+}
+
 /** Libelles lisibles, pour l'avertissement affiche dans l'interface. */
 const FIELD_LABELS: Readonly<Record<keyof LegalConfig, string>> = {
   publisherName: "Nom de l'éditeur",

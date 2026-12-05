@@ -53,7 +53,7 @@ function slugifyOrg(name: string): string {
 const RSSI_EN_STATIC: Readonly<Record<string, string>> = {
   skip: 'Skip to main content',
   tagline: 'CISO Space — encrypted organization reference',
-  navTutorial: 'How it works (FR)',
+  navTutorial: 'How it works',
   navTool: 'Open tool',
   h1: 'Prepare an encrypted CISO reference',
   lede:
@@ -78,6 +78,12 @@ const RSSI_EN_STATIC: Readonly<Record<string, string>> = {
   h3Cli: 'Automated CLI sealing',
   cliIntro:
     'The scripts/seal-reference.ts script validates the source JSON with the exact same engine as the browser, then emits the encrypted occulter.reference.vault v1 envelope (Node.js 22+, zero runtime dependencies):',
+  cliCode:
+    '# Recommended mode: random 256-bit key printed to stdout\n' +
+    'npm run reference:seal -- source-clear.json reference-encrypted.json\n\n' +
+    '# Passphrase mode: read from environment variable (PBKDF2 600,000 iterations)\n' +
+    'OCCULTER_REFERENCE_PASSPHRASE="your-strong-passphrase" \\\n' +
+    '  npm run reference:seal -- source-clear.json reference-encrypted.json --phrase',
   keyNote:
     'Key distribution: never pass the key inside a URL (neither query string nor hash). Distribute the encrypted file on one channel (intranet, share, email) and the key on a separate channel (team password manager).',
   h2Lifecycle: '3. Reference lifecycle',
@@ -101,9 +107,9 @@ const RSSI_EN_STATIC: Readonly<Record<string, string>> = {
     'Disconnect the network (airplane mode or DevTools → Offline): anonymization, re-identification, encrypted vault, and this builder keep working completely.',
   auditStep4Title: 'Rebuild from source or self-host on an intranet',
   auditStep4Body:
-    'The open Apache 2.0 repository (github.com/exargun/occulter-ai) verifies locally in a single command and outputs a self-contained static dist/ folder (~318 KB, zero backend, zero external URLs) ready for air-gapped intranet hosting:',
+    'The open Apache 2.0 repository (github.com/exargun/occulter-ai) verifies locally in a single command and outputs a self-contained static dist/ folder (~360 KB, zero backend, zero external URLs) ready for air-gapped intranet hosting:',
   ctaTool: 'Test import in Occulter',
-  ctaTutorial: 'Read full guide (FR)',
+  ctaTutorial: 'Read full guide',
   footerLead: '100% local processing — prompt-hygiene tool (not infallible). Open-source Apache 2.0:',
   copyRepo: 'Copy repo path',
   navLegal: 'Legal & Privacy',
@@ -740,6 +746,9 @@ export function mountRssiBuilder(doc: Document = document): void {
     for (const anchor of doc.querySelectorAll<HTMLAnchorElement>('[data-localize-href]')) {
       const base = anchor.dataset['localizeHref'];
       if (base !== undefined) anchor.setAttribute('href', localizedHref(base, next));
+    }
+    for (const anchor of doc.querySelectorAll<HTMLAnchorElement>('[data-tutorial-href]')) {
+      anchor.setAttribute('href', next === 'en' ? './how-it-works.html' : './tutoriel.html');
     }
 
     orgInput.setAttribute(

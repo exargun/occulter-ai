@@ -23,6 +23,7 @@ export default defineConfig({
       input: {
         index: resolve(dirname(fileURLToPath(import.meta.url)), 'index.html'),
         tutoriel: resolve(dirname(fileURLToPath(import.meta.url)), 'tutoriel.html'),
+        howItWorks: resolve(dirname(fileURLToPath(import.meta.url)), 'how-it-works.html'),
         rssi: resolve(dirname(fileURLToPath(import.meta.url)), 'rssi.html'),
       },
     },

@@ -344,7 +344,8 @@ export class AppView {
       '100% local processing — prompt-hygiene tool (not infallible). Open-source Apache 2.0: ',
     );
     this.#copyRepoButton.textContent = tr(locale, 'Copier le dépôt', 'Copy repo path');
-    this.#tutorialLink.textContent = tr(locale, 'Comment ça marche', 'How it works (FR)');
+    this.#tutorialLink.textContent = tr(locale, 'Comment ça marche', 'How it works');
+    this.#tutorialLink.setAttribute('href', locale === 'en' ? './how-it-works.html' : './tutoriel.html');
     this.#rssiLink.textContent = tr(locale, 'Espace RSSI', 'CISO Space');
     this.#rssiLink.setAttribute('href', localizedHref('./rssi.html', locale));
     this.#legalButton.textContent = tr(

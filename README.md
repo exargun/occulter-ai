@@ -1,9 +1,9 @@
 # Occulter
 
+[English version (README.en.md)](README.en.md) · Instance publique : **[occulter-ai.com](https://occulter-ai.com)**
+
 Anonymisation et ré-identification de prompts IA — **100 % dans votre
 navigateur**, zéro serveur, vérifiable dans les outils de développement (`F12`).
-
-Instance publique : **[occulter-ai.com](https://occulter-ai.com)**
 
 L'application remplace les valeurs sensibles que vous désignez par des jetons
 courts et stables — `Charles` devient `[PRENOM_1]` — avant que vous copiiez le

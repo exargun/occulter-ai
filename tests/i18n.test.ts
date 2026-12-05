@@ -144,6 +144,8 @@ describe('i18n — application principale et accessibilite EN', () => {
 
     const rssiLink = document.querySelector<HTMLAnchorElement>('a[href*="rssi.html"]');
     expect(rssiLink?.getAttribute('href')).toBe('./rssi.html?lang=en');
+    const guideLink = document.querySelector<HTMLAnchorElement>('a[href="./how-it-works.html"]');
+    expect(guideLink?.textContent).toBe('How it works');
 
     const results = await axe.run(document.body, { resultTypes: ['violations'] });
     const readable = results.violations.map((v) => `${v.id} (${String(v.nodes.length)})`);
@@ -172,7 +174,38 @@ describe('i18n — Espace RSSI (rssi.html) en anglais, zero stockage et axe-core
 
     const toolLink = document.querySelector<HTMLAnchorElement>('a[data-localize-href="./index.html"]');
     expect(toolLink?.getAttribute('href')).toBe('./index.html?lang=en');
+    const guideLink = document.querySelector<HTMLAnchorElement>('a[data-tutorial-href="true"]');
+    expect(guideLink?.getAttribute('href')).toBe('./how-it-works.html');
 
+    const results = await axe.run(document.body, { resultTypes: ['violations'] });
+    const readable = results.violations.map((v) => `${v.id} (${String(v.nodes.length)})`);
+    expect(readable).toStrictEqual([]);
+  });
+});
+
+describe('i18n — page statique anglaise how-it-works.html', () => {
+  const HOW_HTML = readFileSync('how-it-works.html', 'utf8');
+
+  it('respecte les memes invariants que tutoriel.html (lang="en", zero URL externe, hierarchie, CSS seul)', () => {
+    expect(HOW_HTML).toContain('<html lang="en">');
+    expect([...HOW_HTML.matchAll(/https?:\/\/[^\s"'<>]+/gu)].map((m) => m[0])).toStrictEqual([]);
+    const scripts = [...HOW_HTML.matchAll(/<script[^>]*src="([^"]+)"/gu)].map((m) => m[1]);
+    expect(scripts).toStrictEqual(['/src/tutoriel.ts']);
+
+    const levels = [...HOW_HTML.matchAll(/<h([1-6])[^>]*>/gu)].map((m) => Number(m[1]));
+    expect(levels[0]).toBe(1);
+    expect(levels.filter((n) => n === 1)).toHaveLength(1);
+    for (let i = 1; i < levels.length; i += 1) {
+      expect((levels[i] ?? 1) - (levels[i - 1] ?? 1)).toBeLessThanOrEqual(1);
+    }
+
+    expect(HOW_HTML).toContain('href="./index.html?lang=en#exemple"');
+    expect(HOW_HTML).toContain('href="./rssi.html?lang=en"');
+    expect(HOW_HTML).toContain('href="./tutoriel.html"');
+  });
+
+  it('ne presente aucune violation WCAG 2.2 AA sous axe-core', async () => {
+    loadDom(HOW_HTML);
     const results = await axe.run(document.body, { resultTypes: ['violations'] });
     const readable = results.violations.map((v) => `${v.id} (${String(v.nodes.length)})`);
     expect(readable).toStrictEqual([]);

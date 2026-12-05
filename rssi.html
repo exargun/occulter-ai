@@ -44,7 +44,7 @@
         </div>
       </div>
       <nav class="masthead__tools" aria-label="Navigation">
-        <a class="btn btn--small" href="./tutoriel.html" data-i18n="navTutorial">Comment ça marche</a>
+        <a class="btn btn--small" href="./tutoriel.html" data-i18n="navTutorial" data-tutorial-href="true">Comment ça marche</a>
         <a class="btn btn--small btn--primary" href="./index.html" data-i18n="navTool" data-localize-href="./index.html">Ouvrir l’outil</a>
       </nav>
     </header>
@@ -164,7 +164,7 @@
         d’exécution externe)&nbsp;:
       </p>
 
-      <pre class="doc__pre"><code># Mode recommandé : clé aléatoire 256 bits affichée sur stdout
+      <pre class="doc__pre"><code data-i18n="cliCode"># Mode recommandé : clé aléatoire 256 bits affichée sur stdout
 npm run reference:seal -- referentiel-clair.json referentiel-chiffre.json
 
 # Mode phrase de passe : lue dans une variable d'environnement (PBKDF2 600 000 itérations)
@@ -256,7 +256,7 @@ OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
 
       <p class="doc__cta">
         <a class="btn btn--primary" href="./index.html" data-i18n="ctaTool" data-localize-href="./index.html">Tester l’import dans Occulter</a>
-        <a class="btn" href="./tutoriel.html" data-i18n="ctaTutorial">Lire le parcours complet</a>
+        <a class="btn" href="./tutoriel.html" data-i18n="ctaTutorial" data-tutorial-href="true">Lire le parcours complet</a>
       </p>
     </main>
 
@@ -268,7 +268,7 @@ OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
       </span>
       <nav aria-label="Pied de page">
         <div class="colophon__links">
-          <a class="btn btn--small" href="./tutoriel.html" data-i18n="navTutorial">Comment ça marche</a>
+          <a class="btn btn--small" href="./tutoriel.html" data-i18n="navTutorial" data-tutorial-href="true">Comment ça marche</a>
           <a class="btn btn--small" href="./index.html#mentions" data-i18n="navLegal" data-localize-href="./index.html#mentions">Mentions légales</a>
           <a class="btn btn--small" href="./index.html" data-i18n="navBack" data-localize-href="./index.html">Retour à l’outil</a>
         </div>
