@@ -33,6 +33,8 @@
  * 3. **Aucune entree pre-balisee.** Charger l'exemple ne consomme aucun
  *    compteur : les jetons restent a attribuer par l'utilisateur.
  */
+import type { Locale } from '../core/types.ts';
+
 const SEP = String.fromCharCode(10);
 
 export const SAMPLE_TEXT = [
@@ -44,3 +46,22 @@ export const SAMPLE_TEXT = [
   'Peux-tu me rédiger une réponse argumentée, courtoise et ferme, qui expose le mode de calcul retenu et propose un entretien ?',
   'Merci.',
 ].join(SEP + SEP);
+
+/**
+ * Synthetic English sample text (RFC 2606 `.example` domain, official public
+ * documentation IBAN `DE89 3704 0044 0532 0130 00`, fictional UK/EU phone
+ * number, fictional people and company).
+ */
+export const SAMPLE_TEXT_EN = [
+  'Hello,',
+  'I am reviewing the case of Ms. Clara Vance, employed at Northwind Instruments since March 2021. She disputes her seniority bonus calculation and requested a written reply before month-end.',
+  'Contact details: clara.vance@northwind-instruments.example, +44 20 7946 0192.',
+  'The adjustment wire would go to IBAN DE89 3704 0044 0532 0130 00. Their headquarters are located at 42 Ashwood Lane, Bristol BS1 4TR.',
+  'Her manager, Mr. Arthur Pendelton, challenges the start date on record. Payroll, represented by Ms. Nadia Korhonen, confirms March 2021.',
+  'Could you draft a clear, polite, and firm response explaining the calculation method and offering a follow-up meeting?',
+  'Thank you.',
+].join(SEP + SEP);
+
+export function sampleTextForLocale(locale: Locale = 'fr'): string {
+  return locale === 'en' ? SAMPLE_TEXT_EN : SAMPLE_TEXT;
+}

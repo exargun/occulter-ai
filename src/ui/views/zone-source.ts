@@ -9,18 +9,25 @@
 
 import type { AppController, AppSnapshot } from '../app-controller.ts';
 import type { Announcer } from '../a11y.ts';
-import { DEFAULT_CATEGORIES } from '../../core/types.ts';
-import { SAMPLE_TEXT } from '../../config/sample-text.ts';
+import {
+  DEFAULT_CATEGORIES,
+  defaultCategoriesForLocale,
+  defaultFallbackCategory,
+  type Locale,
+} from '../../core/types.ts';
+import { sampleTextForLocale } from '../../config/sample-text.ts';
 import { normalizeCategory } from '../../core/tokens.ts';
 import {
-  CHECKED_DETECTOR_KINDS,
-  UNCHECKED_DETECTOR_KINDS,
-  UNDETECTED_CATEGORIES,
+  checkedDetectorKindsForLocale,
+  detectorKindLabel,
+  uncheckedDetectorKindsForLocale,
+  undetectedCategoriesForLocale,
 } from '../../core/detectors.ts';
 import { snapToWords } from '../../core/text-utils.ts';
 import { htmlToMarkdown, shouldConvertHtml } from '../../core/html-to-markdown.ts';
 import { copyToClipboard } from '../../core/clipboard-payload.ts';
 import { button, el, labelledField, replaceChildren } from '../dom.ts';
+import { tr } from '../i18n.ts';
 import { renderAnnotatedSource, renderRaw, sourceCounters } from '../preview.ts';
 
 /** Zone marquee derriere le texte source. */
@@ -43,14 +50,6 @@ export interface ZoneSourceDeps {
   readonly confirm: (title: string, message: string, danger?: boolean) => Promise<boolean>;
 }
 
-/**
- * Abrege un extrait par le MILIEU.
- *
- * L'ancienne version coupait la fin (`slice(0, 57) + '...'`). Or la fin est
- * precisement ce que l'extension de selection vient de completer : la cacher
- * privait l'usager du seul retour qui lui dit que son surlignage imprecis a
- * ete rattrape.
- */
 function abridge(text: string, max = 60): string {
   if (text.length <= max) return text;
   const tete = Math.ceil((max - 1) / 2);
@@ -65,19 +64,22 @@ export class ZoneSourceView {
   readonly #askText: ZoneSourceDeps['askText'];
   readonly #confirm: ZoneSourceDeps['confirm'];
 
+  readonly #title = el('h2', {
+    class: 'zone__title',
+    text: '1. Texte source',
+    attrs: { id: 'zone1-title' },
+  });
+  readonly #modeGroup = el('div', {
+    class: 'masthead__tools',
+    attrs: { role: 'group', 'aria-label': "Mode d'aperçu" },
+  });
+  readonly #instructionText = document.createTextNode('Préfixer la consigne IA');
+  readonly #caseText = document.createTextNode('Ignorer la casse');
+  readonly #accentText = document.createTextNode('Ignorer les accents');
   readonly #textarea = el('textarea', {
     class: 'textarea editor__input',
     attrs: { spellcheck: 'false', rows: 14 },
   });
-  /**
-   * Calque de surlignage.
-   *
-   * Un `<textarea>` ne sait pas colorer des portions de son contenu. On place
-   * donc derriere lui une copie du texte, aux metriques strictement
-   * identiques, dont les caracteres sont transparents : seuls les fonds des
-   * portions marquees sont visibles, et le vrai texte du champ se superpose
-   * dessus. Le defilement des deux est synchronise.
-   */
   readonly #backdrop = el('div', { class: 'editor__backdrop', attrs: { 'aria-hidden': 'true' } });
   readonly #editor = el('div', { class: 'editor' });
   readonly #counters = el('span', { class: 'counter' });
@@ -94,38 +96,18 @@ export class ZoneSourceView {
   readonly #categorySelect = el('select', { class: 'select' });
   readonly #suggestionsPane = el('section', {
     class: 'suggestions',
-    // `tabindex="-1"` : le panneau n'entre pas dans l'ordre de tabulation,
-    // mais peut recevoir le focus par programme apres une analyse.
     attrs: { 'aria-label': 'Suggestions de la détection locale', tabindex: '-1' },
   });
-
-  /**
-   * Rang a refocaliser au prochain rendu de la liste de candidats.
-   *
-   * Valider ou ignorer un candidat detruit la ligne, donc le bouton qui avait
-   * le focus : sans cela le focus retombe sur `<body>` et la navigation
-   * clavier repart du haut du document a chaque validation.
-   */
+  #inputLabel: HTMLElement | null = null;
+  #inputHint: HTMLElement | null = null;
+  #analyzeButton!: HTMLButtonElement;
+  #copyButton!: HTMLButtonElement;
+  #clearButton!: HTMLButtonElement;
+  #addSelectionButton!: HTMLButtonElement;
+  #cancelSelectionButton!: HTMLButtonElement;
+  #locale: Locale = 'fr';
   #pendingSuggestionFocus: number | null = null;
-
-  /**
-   * Texte sur lequel la derniere analyse a porte, ou `null` si aucune.
-   *
-   * Sert a n'afficher l'inventaire de couverture QUE lorsqu'il decrit le
-   * texte present. Des que l'utilisateur modifie une lettre, l'analyse ne
-   * parle plus de ce qu'il a sous les yeux et l'inventaire disparait : une
-   * phrase « voici ce qui a ete cherche » qui survit a la frappe serait une
-   * seconde fausse assurance, apres celle qu'elle corrige.
-   */
   #analyzedText: string | null = null;
-
-  /**
-   * Nombre de candidats rendus par la derniere analyse, ou `null` si aucune.
-   *
-   * Distinct de la longueur de la liste affichee : l'utilisateur la vide en
-   * validant ou en ignorant. C'est ce qui permet au titre de dire ce que
-   * l'analyse a trouve plutot que ce qu'il reste a l'ecran.
-   */
   #analyzedFound: number | null = null;
 
   readonly #previewToggle: HTMLButtonElement;
@@ -134,13 +116,6 @@ export class ZoneSourceView {
   readonly #instructionCheckbox = el('input', { attrs: { type: 'checkbox' } });
   readonly #pasteToggle: HTMLButtonElement;
 
-  /**
-   * Contrôles sans prise tant que le champ est vide.
-   *
-   * Au chargement, 22 controles etaient actifs et aucun n'avait de prise :
-   * analyser le vide, copier le vide, vider le vide. Un bouton actif qui ne
-   * fait rien apprend a l'utilisateur a ne plus lire les boutons.
-   */
   readonly #needsText: HTMLButtonElement[] = [];
   readonly #sampleButton: HTMLButtonElement;
 
@@ -157,7 +132,11 @@ export class ZoneSourceView {
       onClick: () => {
         const next = !this.#app.snapshot().prefs.previewOn;
         this.#app.setPreferences({ previewOn: next });
-        this.#announcer.announce(next ? 'Aperçu affiché.' : 'Aperçu masqué.');
+        this.#announcer.announce(
+          next
+            ? tr(this.#locale, 'Aperçu affiché.', 'Preview shown.')
+            : tr(this.#locale, 'Aperçu masqué.', 'Preview hidden.'),
+        );
       },
     });
 
@@ -183,8 +162,8 @@ export class ZoneSourceView {
         this.#app.setPreferences({ pasteMode: next });
         this.#announcer.announce(
           next === 'markdown'
-            ? 'Collage converti en Markdown structuré.'
-            : 'Collage inséré en texte brut.',
+            ? tr(this.#locale, 'Collage converti en Markdown structuré.', 'Paste converted to structured Markdown.')
+            : tr(this.#locale, 'Collage inséré en texte brut.', 'Paste inserted as plain text.'),
         );
       },
     });
@@ -200,20 +179,19 @@ export class ZoneSourceView {
     this.#wire();
   }
 
-  /**
-   * Charge le texte de demonstration.
-   *
-   * Refuse d'ecraser un champ non vide : le bouton est deja desactive dans
-   * ce cas, mais la garde tient aussi si l'appel vient d'ailleurs. Aucune
-   * entree n'est pre-balisee -- cela consommerait des compteurs que
-   * l'utilisateur n'a pas attribues.
-   */
   #loadSample(): void {
-    if (this.#app.snapshot().sourceText !== '') return;
-    this.#app.setSourceText(SAMPLE_TEXT);
-    this.#textarea.value = SAMPLE_TEXT;
+    const snapshot = this.#app.snapshot();
+    if (snapshot.sourceText !== '') return;
+    const locale = snapshot.prefs.locale;
+    const sample = sampleTextForLocale(locale);
+    this.#app.setSourceText(sample);
+    this.#textarea.value = sample;
     this.#announcer.announce(
-      'Exemple chargé. Sélectionnez un nom pour le baliser, ou lancez l’analyse locale.',
+      tr(
+        locale,
+        'Exemple chargé. Sélectionnez un nom pour le baliser, ou lancez l’analyse locale.',
+        'Sample loaded. Select a name to tag it, or run the local scan.',
+      ),
     );
     this.#textarea.focus();
     this.#textarea.setSelectionRange(0, 0);
@@ -222,73 +200,74 @@ export class ZoneSourceView {
   // -- Construction --------------------------------------------------------
 
   #build(): HTMLElement {
-    const title = el('h2', { class: 'zone__title', text: '1. Texte source', attrs: { id: 'zone1-title' } });
-
     const instructionLabel = el(
       'label',
       { class: 'checkbox' },
       this.#instructionCheckbox,
-      'Préfixer la consigne IA',
+      this.#instructionText,
     );
 
-    const analyzeButton = button('Analyser (local)', {
+    this.#analyzeButton = button('Analyser (local)', {
       class: 'btn btn--small',
       onClick: () => {
         this.#analyze();
       },
     });
-    const copyButton = button('Copier pour IA', {
+    this.#copyButton = button('Copier pour IA', {
       class: 'btn btn--primary',
       onClick: () => {
         void this.#copy();
       },
     });
-    const clearButton = button('Vider le texte', {
+    this.#clearButton = button('Vider le texte', {
       class: 'btn btn--small',
       onClick: () => {
         this.#app.clearSourceText();
         this.#textarea.value = '';
-        this.#announcer.announce('Zone source vidée. Le registre est inchangé.');
+        this.#announcer.announce(
+          tr(
+            this.#locale,
+            'Zone source vidée. Le registre est inchangé.',
+            'Source field cleared. Registry unchanged.',
+          ),
+        );
         this.#textarea.focus();
       },
     });
-    this.#needsText.push(analyzeButton, copyButton, clearButton);
+    this.#needsText.push(this.#analyzeButton, this.#copyButton, this.#clearButton);
 
+    this.#modeGroup.append(this.#modeAnnotated, this.#modeRaw);
     const head = el(
       'div',
       { class: 'zone__head' },
-      title,
+      this.#title,
       this.#counters,
       this.#sampleButton,
       this.#pasteToggle,
-      analyzeButton,
+      this.#analyzeButton,
       this.#previewToggle,
-      el(
-        'div',
-        { class: 'masthead__tools', attrs: { role: 'group', 'aria-label': "Mode d'aperçu" } },
-        this.#modeAnnotated,
-        this.#modeRaw,
-      ),
+      this.#modeGroup,
       instructionLabel,
-      copyButton,
-      clearButton,
+      this.#copyButton,
+      this.#clearButton,
     );
 
     this.#buildSelectionBar();
 
     this.#editor.append(this.#backdrop, this.#textarea);
 
-    this.#previewPane.append(this.#previewBody);
-    this.#body.append(
-      labelledField(
-        'source-input',
-        'Texte à anonymiser',
-        this.#textarea,
-        'Les valeurs déjà balisées sont surlignées et soulignées dans le texte. Sélectionnez un mot puis utilisez la barre de balisage, ou Alt+Maj+B.',
-        this.#editor,
-      ),
-      this.#previewPane,
+    const field = labelledField(
+      'source-input',
+      'Texte à anonymiser',
+      this.#textarea,
+      'Les valeurs déjà balisées sont surlignées et soulignées dans le texte. Sélectionnez un mot puis utilisez la barre de balisage, ou Alt+Maj+B.',
+      this.#editor,
     );
+    this.#inputLabel = field.querySelector('label');
+    this.#inputHint = field.querySelector('.field__hint');
+
+    this.#previewPane.append(this.#previewBody);
+    this.#body.append(field, this.#previewPane);
 
     this.#suggestionsPane.hidden = true;
 
@@ -302,19 +281,7 @@ export class ZoneSourceView {
     );
   }
 
-  /**
-   * Barre d'action ancree au-dessus du champ.
-   *
-   * Ancree et non flottante : un menu flottant au-dessus de la selection
-   * entre en conflit avec le menu natif de iOS et Android, et reste
-   * inatteignable au clavier comme au lecteur d'ecran.
-   */
   #buildSelectionBar(): void {
-    // La barre reste TOUJOURS dans le flux. La masquer puis la reveler
-    // decalait tout le champ vers le bas au moment meme ou l'utilisateur
-    // relache le bouton de la souris : le texte sautait sous le curseur et
-    // la selection partait de travers. Elle a donc deux etats de meme
-    // hauteur -- repos et actif -- et jamais de reflow.
     this.#selectionBar.dataset['state'] = 'idle';
     for (const category of DEFAULT_CATEGORIES) {
       this.#categorySelect.append(el('option', { text: category, attrs: { value: category } }));
@@ -326,45 +293,133 @@ export class ZoneSourceView {
 
     const caseInsensitive = el('input', { attrs: { type: 'checkbox', checked: true } });
     const accentInsensitive = el('input', { attrs: { type: 'checkbox' } });
-    const addButton = button('Ajouter au registre', {
+    this.#addSelectionButton = button('Ajouter au registre', {
       class: 'btn btn--small btn--primary',
       onClick: () => {
         this.#tagSelection(caseInsensitive.checked, accentInsensitive.checked);
       },
     });
-    const cancelButton = button('Annuler', {
+    this.#cancelSelectionButton = button('Annuler', {
       class: 'btn btn--small',
       onClick: () => {
         this.#clearSelection();
       },
     });
 
-    // Au repos, les controles sont desactives : ils gardent leur place, donc
-    // leur hauteur, mais sortent de l'ordre de tabulation.
     this.#selectionControls = [
       this.#categorySelect,
       caseInsensitive,
       accentInsensitive,
-      addButton,
-      cancelButton,
+      this.#addSelectionButton,
+      this.#cancelSelectionButton,
     ];
 
     this.#selectionBar.append(
       this.#selectionLead,
       this.#selectionExcerpt,
       this.#categorySelect,
-      el('label', { class: 'checkbox' }, caseInsensitive, 'Ignorer la casse'),
-      el('label', { class: 'checkbox' }, accentInsensitive, 'Ignorer les accents'),
-      addButton,
-      cancelButton,
+      el('label', { class: 'checkbox' }, caseInsensitive, this.#caseText),
+      el('label', { class: 'checkbox' }, accentInsensitive, this.#accentText),
+      this.#addSelectionButton,
+      this.#cancelSelectionButton,
     );
     this.#hideSelectionBar();
   }
 
-  /** Bascule la barre entre repos et actif, sans changer sa hauteur. */
+  #applyLocale(locale: Locale, snapshot: AppSnapshot): void {
+    if (this.#locale === locale) return;
+    this.#locale = locale;
+
+    this.#title.textContent = tr(locale, '1. Texte source', '1. Source text');
+    this.#sampleButton.textContent = tr(locale, 'Charger un exemple', 'Load sample');
+    this.#analyzeButton.textContent = tr(locale, 'Analyser (local)', 'Scan (local)');
+    this.#previewToggle.textContent = tr(locale, 'Aperçu', 'Preview');
+    this.#modeGroup.setAttribute('aria-label', tr(locale, "Mode d'aperçu", 'Preview mode'));
+    this.#modeAnnotated.textContent = tr(locale, 'Annoté', 'Annotated');
+    this.#modeRaw.textContent = tr(locale, 'Brut', 'Raw');
+    this.#instructionText.textContent = tr(
+      locale,
+      'Préfixer la consigne IA',
+      'Prefix AI instruction',
+    );
+    this.#copyButton.textContent = tr(locale, 'Copier pour IA', 'Copy for AI');
+    this.#clearButton.textContent = tr(locale, 'Vider le texte', 'Clear text');
+    this.#selectionBar.setAttribute(
+      'aria-label',
+      tr(locale, 'Baliser la sélection', 'Tag selection'),
+    );
+    this.#categorySelect.setAttribute(
+      'aria-label',
+      tr(locale, 'Catégorie de la balise', 'Token category'),
+    );
+    this.#caseText.textContent = tr(locale, 'Ignorer la casse', 'Ignore case');
+    this.#accentText.textContent = tr(locale, 'Ignorer les accents', 'Ignore accents');
+    this.#addSelectionButton.textContent = tr(locale, 'Ajouter au registre', 'Add to registry');
+    this.#cancelSelectionButton.textContent = tr(locale, 'Annuler', 'Cancel');
+    this.#suggestionsPane.setAttribute(
+      'aria-label',
+      tr(locale, 'Suggestions de la détection locale', 'Local scan suggestions'),
+    );
+
+    if (this.#inputLabel !== null) {
+      this.#inputLabel.textContent = tr(locale, 'Texte à anonymiser', 'Text to anonymize');
+    }
+    if (this.#inputHint !== null) {
+      this.#inputHint.textContent = tr(
+        locale,
+        'Les valeurs déjà balisées sont surlignées et soulignées dans le texte. Sélectionnez un mot puis utilisez la barre de balisage, ou Alt+Maj+B.',
+        'Already tagged values are highlighted and underlined. Select a word then use the tagging bar, or press Alt+Shift+B.',
+      );
+    }
+
+    const active = this.#selectionBar.dataset['state'] === 'active';
+    this.#selectionLead.textContent = active
+      ? tr(locale, 'Baliser :', 'Tag:')
+      : tr(locale, 'Balisage :', 'Tagging:');
+    if (!active) {
+      this.#selectionExcerpt.textContent = tr(
+        locale,
+        'sélectionnez un mot ou un groupe de mots (Alt+Maj+B)',
+        'select a word or phrase (Alt+Shift+B)',
+      );
+    }
+
+    this.#rebuildCategorySelect(snapshot);
+  }
+
+  #rebuildCategorySelect(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
+    const defaults = defaultCategoriesForLocale(locale);
+    const wanted = new Set<string>(defaults);
+    for (const entry of snapshot.entries) wanted.add(entry.category);
+
+    const ordered = [
+      ...defaults,
+      ...[...wanted].filter((c) => !defaults.includes(c)).sort((a, b) => a.localeCompare(b)),
+    ];
+    const current = this.#categorySelect.value;
+
+    replaceChildren(
+      this.#categorySelect,
+      ...ordered.map((category) => el('option', { text: category, attrs: { value: category } })),
+      el('option', {
+        text: tr(locale, 'Nouvelle catégorie...', 'New category…'),
+        attrs: { value: '__new__' },
+      }),
+    );
+
+    if (ordered.includes(current)) {
+      this.#categorySelect.value = current;
+    } else if (ordered[0] !== undefined) {
+      this.#categorySelect.value = ordered[0];
+    }
+  }
+
   #setSelectionBarActive(active: boolean): void {
     this.#selectionBar.dataset['state'] = active ? 'active' : 'idle';
-    this.#selectionLead.textContent = active ? 'Baliser :' : 'Balisage :';
+    this.#selectionLead.textContent = active
+      ? tr(this.#locale, 'Baliser :', 'Tag:')
+      : tr(this.#locale, 'Balisage :', 'Tagging:');
     for (const control of this.#selectionControls) control.disabled = !active;
   }
 
@@ -385,8 +440,6 @@ export class ZoneSourceView {
       this.#handlePaste(event);
     });
 
-    // Le calque suit le champ au pixel pres, sinon les bandes se decalent
-    // des que le texte depasse la hauteur visible.
     this.#textarea.addEventListener('scroll', () => {
       this.#backdrop.scrollTop = this.#textarea.scrollTop;
       this.#backdrop.scrollLeft = this.#textarea.scrollLeft;
@@ -402,29 +455,32 @@ export class ZoneSourceView {
         lastCategory = this.#categorySelect.value;
         return;
       }
-      // La modale est asynchrone : on retablit tout de suite le choix
-      // precedent pour que le `select` n'affiche jamais « Nouvelle
-      // categorie... » comme s'il s'agissait d'une valeur.
       this.#categorySelect.value = lastCategory;
       void this.#createCategory();
     });
   }
 
-  /**
-   * Cree une categorie personnalisee, normalisee en MAJUSCULES_ASCII.
-   */
   async #createCategory(): Promise<void> {
+    const locale = this.#app.snapshot().prefs.locale;
     const raw = await this.#askText(
-      'Nouvelle catégorie de balise',
-      'Le libellé est normalisé en majuscules ASCII : « Numéro de dossier » devient NUMERO_DE_DOSSIER.',
-      { label: 'Libellé de la catégorie' },
+      tr(locale, 'Nouvelle catégorie de balise', 'New token category'),
+      tr(
+        locale,
+        'Le libellé est normalisé en majuscules ASCII : « Numéro de dossier » devient NUMERO_DE_DOSSIER.',
+        'The label is normalized to ASCII uppercase: “Case number” becomes CASE_NUMBER.',
+      ),
+      { label: tr(locale, 'Libellé de la catégorie', 'Category label') },
     );
     if (raw === null) return;
 
     const normalized = normalizeCategory(raw);
     if (normalized === null) {
       this.#announcer.alert(
-        'Libellé inexploitable : il doit contenir au moins une lettre et ne pas commencer par un chiffre.',
+        tr(
+          locale,
+          'Libellé inexploitable : il doit contenir au moins une lettre et ne pas commencer par un chiffre.',
+          'Invalid label: it must contain at least one letter and cannot start with a digit.',
+        ),
       );
       return;
     }
@@ -436,20 +492,11 @@ export class ZoneSourceView {
     }
     this.#categorySelect.value = normalized;
     this.#categorySelect.focus();
-    this.#announcer.announce(`Catégorie ${normalized} disponible.`);
+    this.#announcer.announce(
+      tr(locale, `Catégorie ${normalized} disponible.`, `Category ${normalized} added.`),
+    );
   }
 
-  /**
-   * Collage enrichi.
-   *
-   * Le HTML du presse-papiers est converti en Markdown par `DOMParser`, qui
-   * n'execute aucun script, et seule une CHAINE en ressort : rien de ce qui
-   * est colle ne peut atteindre le DOM en tant que balisage.
-   *
-   * La conversion est ecartee quand elle n'apporte rien : un collage web
-   * ordinaire sans structure ressortirait avec des `_` et des `[` echappes,
-   * ce qui abimerait le texte au lieu de le preserver.
-   */
   #handlePaste(event: ClipboardEvent): void {
     const data = event.clipboardData;
     if (data === null) return;
@@ -465,7 +512,13 @@ export class ZoneSourceView {
 
     event.preventDefault();
     this.#insertAtCursor(markdown);
-    this.#announcer.announce('Collage converti en Markdown structuré.');
+    this.#announcer.announce(
+      tr(
+        this.#locale,
+        'Collage converti en Markdown structuré.',
+        'Paste converted to structured Markdown.',
+      ),
+    );
   }
 
   #insertAtCursor(text: string): void {
@@ -478,24 +531,6 @@ export class ZoneSourceView {
     this.#app.setSourceText(this.#textarea.value);
   }
 
-  /**
-   * Releve la selection, etendue aux mots entiers qu'elle entame.
-   *
-   * ## Pourquoi on n'ecrit PAS la selection etendue dans le champ
-   *
-   * `setSelectionRange` ici serait tentant -- l'usager verrait le surlignage
-   * s'aligner. Deux raisons de s'en abstenir :
-   *
-   *  - au clavier, Maj+fleche declenche `select` a chaque pas ; reecrire la
-   *    plage la recollerait aussitot au mot entier, et il deviendrait
-   *    impossible de REDUIRE une selection ;
-   *  - ce champ a deja connu une regression « le texte saute sous le curseur »
-   *    signalee par le proprietaire. Toucher a la selection pendant que
-   *    l'usager la trace est exactement le geste qui l'avait causee.
-   *
-   * L'extension est donc un etat DERIVE : elle decide de ce qui sera balise, et
-   * l'extrait de la barre montre le resultat.
-   */
   #syncSelection(): void {
     const brut = snapToWords(
       this.#textarea.value,
@@ -519,12 +554,14 @@ export class ZoneSourceView {
   }
 
   #hideSelectionBar(): void {
-    this.#selectionExcerpt.textContent =
-      'sélectionnez un mot ou un groupe de mots (Alt+Maj+B)';
+    this.#selectionExcerpt.textContent = tr(
+      this.#locale,
+      'sélectionnez un mot ou un groupe de mots (Alt+Maj+B)',
+      'select a word or phrase (Alt+Shift+B)',
+    );
     this.#setSelectionBarActive(false);
   }
 
-  /** Annule la selection en cours et rend le focus au champ. */
   #clearSelection(): void {
     const caret = this.#textarea.selectionEnd;
     this.#textarea.setSelectionRange(caret, caret);
@@ -532,11 +569,16 @@ export class ZoneSourceView {
     this.#textarea.focus();
   }
 
-  /** Ouvre la barre de balisage au clavier (Alt+Maj+B). */
   focusTagger(): void {
     this.#syncSelection();
     if (this.#selection.text === '') {
-      this.#announcer.alert('Sélectionnez d’abord un mot ou un groupe de mots.');
+      this.#announcer.alert(
+        tr(
+          this.#locale,
+          'Sélectionnez d’abord un mot ou un groupe de mots.',
+          'Select a word or phrase first.',
+        ),
+      );
       this.#textarea.focus();
       return;
     }
@@ -547,186 +589,119 @@ export class ZoneSourceView {
     const value = this.#selection.text;
     if (value === '') return;
 
-    const category = this.#categorySelect.value === '__new__' ? 'AUTRE' : this.#categorySelect.value;
+    const locale = this.#app.snapshot().prefs.locale;
+    const category =
+      this.#categorySelect.value === '__new__'
+        ? defaultFallbackCategory(locale)
+        : this.#categorySelect.value;
     const entry = this.#app.addEntry({ value, category, caseInsensitive, accentInsensitive });
     if (entry === null) return;
 
     this.#announcer.announce(
-      `${entry.value} balisé en [${entry.category}_${String(entry.index)}].`,
+      tr(
+        locale,
+        `${entry.value} balisé en [${entry.category}_${String(entry.index)}].`,
+        `${entry.value} tagged as [${entry.category}_${String(entry.index)}].`,
+      ),
     );
     this.#hideSelectionBar();
     this.#textarea.focus();
   }
 
-  /**
-   * Analyse locale, puis on amene l'utilisateur au resultat.
-   *
-   * Mesure du 27 novembre 2026 a 1366 x 768 : le panneau de candidats
-   * s'ouvrait a y = 905, soit ZERO pixel visible, sans defilement et sans
-   * deplacement du focus. Au clavier il fallait huit tabulations pour
-   * l'atteindre. Le focus sur le panneau le fait defiler dans la vue et
-   * place le prochain Tab sur la premiere action.
-   */
   #analyze(): void {
-    const analyse = this.#app.snapshot().sourceText;
+    const snapshotBefore = this.#app.snapshot();
+    const locale = snapshotBefore.prefs.locale;
+    const analyse = snapshotBefore.sourceText;
     const found = this.#app.analyze();
-    /*
-     * `analyze()` emet, donc le panneau s'est deja rendu une fois pendant
-     * l'appel -- avec les champs d'avant, puisqu'on ne connait le nombre de
-     * candidats qu'au retour. On enregistre, puis on refait le rendu.
-     *
-     * Sans ce second rendu, le titre du cas vide reste celui calcule avec
-     * `#analyzedFound` a `null`, soit « Tous les candidats ont été traités »
-     * sur une analyse qui n'a rien trouve. Un rendu de plus au clic est sans
-     * consequence ; un titre faux, non.
-     */
     this.#analyzedText = analyse;
     this.#analyzedFound = found.length;
     this.#renderSuggestions(this.#app.snapshot());
-    /*
-     * L'annonce du cas vide disait « aucun candidat détecté », point.
-     *
-     * Mesure du 27 novembre 2026 au navigateur, sur « Dossier suivi par
-     * Camille Roy, transmis à Mme Vanneste pour avis. » : bandeau « aucun
-     * candidat détecté », panneau masqué, compteur à 0 balise. Sur un outil
-     * d'anonymisation, cette phrase se lit « il n'y a rien à anonymiser
-     * ici » -- alors que l'analyse n'a jamais cherché de personne.
-     *
-     * L'annonce porte donc desormais le manque, pas seulement le vide. Elle
-     * est lue par la region `aria-live` ET par le bandeau visible, donc les
-     * deux publics l'entendent.
-     */
-    const jamaisCherche = UNDETECTED_CATEGORIES.join(', ');
+
+    const jamaisCherche = undetectedCategoriesForLocale(locale).join(', ');
     this.#announcer.announce(
       found.length === 0
-        ? `Analyse locale terminée : aucun candidat détecté. Elle ne cherche pas ${jamaisCherche} : ces balises restent à poser à la main.`
-        : `Analyse locale terminée : ${String(found.length)} candidat${found.length > 1 ? 's' : ''} à valider. Elle ne cherche pas ${jamaisCherche}.`,
+        ? tr(
+            locale,
+            `Analyse locale terminée : aucun candidat détecté. Elle ne cherche pas ${jamaisCherche} : ces balises restent à poser à la main.`,
+            `Local scan finished: no candidates detected. It does not scan for ${jamaisCherche}: tag those manually.`,
+          )
+        : tr(
+            locale,
+            `Analyse locale terminée : ${String(found.length)} candidat${found.length > 1 ? 's' : ''} à valider. Elle ne cherche pas ${jamaisCherche}.`,
+            `Local scan finished: ${String(found.length)} candidate${found.length === 1 ? '' : 's'} to review. It does not scan for ${jamaisCherche}.`,
+          ),
     );
-    /*
-     * Le focus ne bouge QUE s'il y a une liste a parcourir. Le panneau
-     * s'ouvre desormais aussi sur un resultat vide, pour porter
-     * l'inventaire, mais ce n'est pas une raison pour arracher le focus du
-     * bouton qu'on vient de presser : l'annonce porte deja le message, et le
-     * panneau est juste en dessous. Decision deja prise et testee avant
-     * cette passe ; la changer au passage serait un elargissement non
-     * demande.
-     */
+
     if (found.length > 0) {
       this.#suggestionsPane.focus();
       return;
     }
-    /*
-     * Resultat vide : le panneau s'ouvre mais personne ne le voit.
-     *
-     * Mesure du 27 novembre 2026, 1366 x 768, page NON defilee : le panneau
-     * s'ouvre a y = 751 pour une vue de 768, soit 17 pixels visibles -- et
-     * le resume, qui porte tout le message, 0 pixel. Un inventaire sous la
-     * ligne de flottaison ne corrige rien.
-     *
-     * C'est exactement le defaut deja corrige sur la liste de candidats, qui
-     * s'ouvrait a y = 905. La correction y etait le deplacement du focus ;
-     * ici on ne veut surtout pas l'arracher au bouton qu'on vient de
-     * presser, puisqu'il n'y a aucune liste a parcourir. D'ou un defilement
-     * seul, et `nearest` : le minimum pour amener le panneau dans la vue,
-     * sans recentrer la page sous l'oeil de l'utilisateur.
-     *
-     * jsdom ne definit pas `scrollIntoView` (il vaut `undefined`) : on verifie
-     * sa presence avant l'appel pour ne pas lever d'exception non capturee
-     * dans les tests montes. La preuve visuelle reste la mesure navigateur.
-     */
     if (typeof this.#suggestionsPane.scrollIntoView === 'function') {
       this.#suggestionsPane.scrollIntoView({ block: 'nearest' });
     }
   }
 
-  /**
-   * Inventaire de ce que l'analyse cherche, et de ce qu'elle ne cherche pas.
-   *
-   * ## Pourquoi il existe
-   *
-   * L'absence de detecteur de patronyme est une decision assumee du produit,
-   * ecrite en tete de `src/core/detectors.ts`. Elle n'etait ecrite QUE la :
-   * deux commentaires de code source, que l'utilisateur ne lira jamais. A
-   * l'ecran, rien -- ni dans `index.html`, ni dans les modales d'information.
-   *
-   * Consequence mesuree le 27 novembre 2026 : apres « Analyser » puis « Tout
-   * baliser » sur le texte d'exemple, le compteur affiche « 4 balises » et la
-   * charge utile destinee a l'IA emporte toujours trois personnes nommees,
-   * leur employeur et une adresse postale. L'interface ne le dit nulle part.
-   *
-   * ## Pourquoi les deux listes sont CALCULEES
-   *
-   * Invariant 9. Les types cherches viennent de `DETECTOR_KINDS`, qui definit
-   * le type `DetectorKind` lui-meme ; les categories non couvertes se
-   * deduisent de la table `CATEGORY_BY_KIND`. Rien n'est recopie ici, donc
-   * rien ne peut perimer : le jour ou un detecteur de personne existe,
-   * `PERSONNE` quitte la seconde liste sans que cette vue change d'une ligne.
-   *
-   * Les libelles sont les noms bruts des types et des categories, ceux-la
-   * memes qui s'affichent sur les cartes de candidats et dans la liste
-   * deroulante de balisage -- pas une traduction, qui serait une seconde
-   * source de verite a tenir a jour.
-   */
-  #buildCoverageNotice(): HTMLElement {
+  #buildCoverageNotice(locale: Locale): HTMLElement {
+    const undetected = undetectedCategoriesForLocale(locale);
+    const checked = checkedDetectorKindsForLocale(locale).map((k) => detectorKindLabel(k, locale));
+    const unchecked = uncheckedDetectorKindsForLocale(locale).map((k) =>
+      detectorKindLabel(k, locale),
+    );
+
     return el(
       'details',
       { class: 'coverage' },
       el('summary', {
         class: 'coverage__summary',
-        text: `Ce que l’analyse ne cherche pas : ${UNDETECTED_CATEGORIES.join(', ')}`,
+        text: tr(
+          locale,
+          `Ce que l’analyse ne cherche pas : ${undetected.join(', ')}`,
+          `What local scan does not look for: ${undetected.join(', ')}`,
+        ),
       }),
       el('p', {
         class: 'muted',
-        text:
-          `Vérifiés par une clé de contrôle : ${CHECKED_DETECTOR_KINDS.join(', ')}. ` +
-          `Reconnus à leur seule forme, donc à relire : ${UNCHECKED_DETECTOR_KINDS.join(', ')}.`,
+        text: tr(
+          locale,
+          `Vérifiés par une clé de contrôle : ${checked.join(', ')}. Reconnus à leur seule forme, donc à relire : ${unchecked.join(', ')}.`,
+          `Checksum-verified: ${checked.join(', ')}. Pattern-matched (review required): ${unchecked.join(', ')}. French national IDs (SIRET, SIREN, NIR) are disabled in English mode.`,
+        ),
       }),
       el('p', {
         class: 'muted',
-        text:
-          `L’analyse ne cherche ni ${UNDETECTED_CATEGORIES.join(', ni ')} : ` +
-          'ces valeurs n’ont aucune clé vérifiable, et les deviner produirait surtout de fausses alertes. ' +
-          'Elles se balisent à la main, en les sélectionnant dans le texte. ' +
-          '« Aucun candidat détecté » ne veut donc pas dire « rien à anonymiser ».',
+        text: tr(
+          locale,
+          `L’analyse ne cherche ni ${undetected.join(', ni ')} : ces valeurs n’ont aucune clé vérifiable, et les deviner produirait surtout de fausses alertes. Elles se balisent à la main, en les sélectionnant dans le texte. « Aucun candidat détecté » ne veut donc pas dire « rien à anonymiser ».`,
+          `Local scan never looks for ${undetected.join(', ')}: these have no verifiable checksum, and guessing them creates false alarms. Tag them manually by selecting text. “No candidates detected” does not mean “nothing left to anonymize”.`,
+        ),
       }),
     );
   }
 
   async #copy(): Promise<void> {
-    /*
-     * Friction du referentiel verrouille -- specification § 6.
-     *
-     * ## Pourquoi elle se represente a CHAQUE copie
-     *
-     * Le fail-open silencieux garantit des fuites le matin par simple
-     * oubli : on ouvre un onglet, on ne ressaisit pas la cle, et le texte
-     * part sans les regles de l'organisation. Le fail-closed pur, lui,
-     * pousse l'usager a ouvrir un autre onglet et a coller directement dans
-     * son IA, ce qui est pire -- plus rien n'est anonymise du tout.
-     *
-     * Une confirmation UNE FOIS PAR SESSION aurait le meme defaut que le
-     * fail-open : elle disparaitrait precisement dans le cas qu'elle vise,
-     * la longue journee ou l'on copie vingt fois sans y penser. Elle se
-     * represente donc a chaque copie, et c'est voulu, pas un oubli
-     * d'optimisation.
-     *
-     * Elle ne se declenche que sur l'ECART : un poste sans referentiel du
-     * tout n'a rien a avertir.
-     */
+    const locale = this.#app.snapshot().prefs.locale;
     if (this.#app.copyWouldSkipReference()) {
       const continuer = await this.#confirm(
-        'Référentiel verrouillé',
-        'Les règles de votre organisation ne sont pas appliquées : le référentiel est ' +
-          'verrouillé sur cet onglet. Le texte copié ne contiendra que vos propres balises. ' +
-          'Déverrouillez-le dans le registre, ou copiez sans lui.',
+        tr(locale, 'Référentiel verrouillé', 'Reference locked'),
+        tr(
+          locale,
+          'Les règles de votre organisation ne sont pas appliquées : le référentiel est verrouillé sur cet onglet. Le texte copié ne contiendra que vos propres balises. Déverrouillez-le dans le registre, ou copiez sans lui.',
+          'Your organization reference rules are not applied because the reference is locked in this tab. Copied text will only include your own tags. Unlock it in the registry, or copy without it.',
+        ),
         true,
       );
       if (!continuer) return;
     }
 
-    const outcome = await copyToClipboard(this.#app.snapshot().payload);
+    const outcome = await copyToClipboard(this.#app.snapshot().payload, locale);
     if (outcome.ok) {
-      this.#announcer.announce(`Texte anonymisé copié : ${String(outcome.characters)} caractères.`);
+      this.#announcer.announce(
+        tr(
+          locale,
+          `Texte anonymisé copié : ${String(outcome.characters)} caractères.`,
+          `Anonymized text copied: ${String(outcome.characters)} characters.`,
+        ),
+      );
     } else {
       this.#announcer.alert(outcome.reason);
     }
@@ -735,15 +710,16 @@ export class ZoneSourceView {
   // -- Mise a jour ---------------------------------------------------------
 
   update(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
+    this.#applyLocale(locale, snapshot);
+
     if (this.#textarea.value !== snapshot.sourceText) {
       this.#textarea.value = snapshot.sourceText;
     }
-    this.#counters.textContent = sourceCounters(snapshot.anonymized, snapshot.sourceText);
+    this.#counters.textContent = sourceCounters(snapshot.anonymized, snapshot.sourceText, locale);
 
     const empty = snapshot.sourceText === '';
     for (const control of this.#needsText) control.disabled = empty;
-    // L'exemple ne s'offre que sur un champ vide : il n'ecrase jamais un
-    // texte en cours.
     this.#sampleButton.disabled = !empty;
 
     const { previewOn, previewMode, aiInstruction, pasteMode } = snapshot.prefs;
@@ -753,7 +729,10 @@ export class ZoneSourceView {
     this.#modeAnnotated.setAttribute('aria-pressed', String(previewMode === 'annotated'));
     this.#modeRaw.setAttribute('aria-pressed', String(previewMode === 'raw'));
     this.#instructionCheckbox.checked = aiInstruction;
-    this.#pasteToggle.textContent = `Collage : ${pasteMode === 'markdown' ? 'Markdown' : 'Brut'}`;
+    this.#pasteToggle.textContent =
+      locale === 'en'
+        ? `Paste: ${pasteMode === 'markdown' ? 'Markdown' : 'Plain'}`
+        : `Collage : ${pasteMode === 'markdown' ? 'Markdown' : 'Brut'}`;
 
     this.#syncCategories(snapshot);
     this.#renderBackdrop(snapshot);
@@ -761,16 +740,8 @@ export class ZoneSourceView {
     this.#renderSuggestions(snapshot);
   }
 
-  /**
-   * Aligne la liste des catégories sur le registre.
-   *
-   * Une catégorie créée à la volée ne vivait que dans le `<select>` : après
-   * un rechargement, le type « PERSONNE » de l'utilisateur disparaissait du
-   * menu alors que ses entrées le portaient toujours. On reconstruit donc la
-   * liste depuis les catégories par défaut ET celles réellement en usage.
-   */
   #syncCategories(snapshot: AppSnapshot): void {
-    const wanted = new Set<string>(DEFAULT_CATEGORIES);
+    const wanted = new Set<string>(defaultCategoriesForLocale(snapshot.prefs.locale));
     for (const entry of snapshot.entries) wanted.add(entry.category);
 
     const present = new Set(
@@ -781,7 +752,6 @@ export class ZoneSourceView {
     const missing = [...wanted].filter((category) => !present.has(category));
     if (missing.length === 0) return;
 
-    // Le choix courant doit survivre a l'insertion.
     const current = this.#categorySelect.value;
     for (const category of missing.sort((a, b) => a.localeCompare(b))) {
       this.#categorySelect.add(
@@ -792,19 +762,6 @@ export class ZoneSourceView {
     if (current !== '') this.#categorySelect.value = current;
   }
 
-  /**
-   * Peint les zones repérées derriere le texte.
-   *
-   * Deux etats, distingues par autre chose que la seule couleur (WCAG 1.4.1) :
-   *  - BALISE          : bande de surlignage + soulignement plein ;
-   *  - CANDIDAT DETECTE: soulignement pointille rouge tampon, sans bande,
-   *                      parce que rien n'a encore ete valide par
-   *                      l'utilisateur et que la bande signifierait l'inverse.
-   *
-   * Les deux listes ne se chevauchent pas : `analyze()` ecarte deja les
-   * valeurs presentes dans le registre. En cas de chevauchement residuel, le
-   * balisage l'emporte -- c'est l'etat acquis.
-   */
   #renderBackdrop(snapshot: AppSnapshot): void {
     const source = snapshot.sourceText;
     const marks: BackdropMark[] = snapshot.anonymized.spans.map((span) => ({
@@ -834,9 +791,6 @@ export class ZoneSourceView {
       );
       cursor = mark.end;
     }
-    // Le saut de ligne final garantit que le calque et le champ se terminent
-    // a la meme hauteur : sans lui, une derniere ligne vide n'existe que
-    // dans le champ et le defilement se desynchronise d'une ligne.
     fragment.appendChild(document.createTextNode(`${source.slice(cursor)}
 `));
 
@@ -846,17 +800,27 @@ export class ZoneSourceView {
   }
 
   #renderPreview(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
     const raw = snapshot.prefs.previewMode === 'raw';
     this.#previewBody.className = `preview__content${raw ? ' preview__content--raw' : ''}`;
     this.#previewBody.setAttribute(
       'aria-label',
-      raw ? 'Aperçu brut, tel que copié' : 'Aperçu annoté du texte anonymisé',
+      raw
+        ? tr(locale, 'Aperçu brut, tel que copié', 'Raw preview, exactly as copied')
+        : tr(locale, 'Aperçu annoté du texte anonymisé', 'Annotated preview of anonymized text'),
     );
 
     if (snapshot.sourceText === '') {
       replaceChildren(
         this.#previewBody,
-        el('span', { class: 'preview__empty', text: 'Collez ou saisissez un texte à gauche.' }),
+        el('span', {
+          class: 'preview__empty',
+          text: tr(
+            locale,
+            'Collez ou saisissez un texte à gauche.',
+            'Paste or type text on the left.',
+          ),
+        }),
       );
       return;
     }
@@ -864,27 +828,13 @@ export class ZoneSourceView {
       this.#previewBody,
       raw
         ? renderRaw(snapshot.payload)
-        : renderAnnotatedSource(snapshot.sourceText, snapshot.anonymized, snapshot.entries),
+        : renderAnnotatedSource(snapshot.sourceText, snapshot.anonymized, snapshot.entries, locale),
     );
   }
 
   #renderSuggestions(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
     const suggestions = snapshot.suggestions;
-    /*
-     * L'inventaire ne s'affiche que s'il decrit le texte present : une
-     * analyse a eu lieu, et pas une lettre n'a change depuis.
-     */
-    /*
-     * L'analyse est OUBLIEE des que le texte change, et non simplement
-     * jugee non pertinente par comparaison.
-     *
-     * Comparer suffirait si un texte ne pouvait pas revenir a l'identique.
-     * Il le peut : analyser, purger la session, recharger l'exemple, et la
-     * comparaison redevient vraie. Le panneau rouvrait alors en annoncant
-     * « aucun candidat détecté » pour une analyse qui n'avait jamais eu lieu
-     * sur ce texte-la -- la fausse assurance que cette passe corrige,
-     * reintroduite par la porte de derriere.
-     */
     if (this.#analyzedText !== snapshot.sourceText) {
       this.#analyzedText = null;
       this.#analyzedFound = null;
@@ -892,25 +842,6 @@ export class ZoneSourceView {
     const inventairePertinent = this.#analyzedText !== null;
 
     if (suggestions.length === 0) {
-      /*
-       * Zero candidat ne veut plus dire panneau vide.
-       *
-       * Avant : le panneau passait en `hidden` et le seul retour etait
-       * « aucun candidat détecté » dans le bandeau. Mesure du 27 novembre
-       * 2026 sur un texte ne contenant que des noms : panneau masque,
-       * compteur a 0 balise, apercu identique a la source. Rien a l'ecran ne
-       * disait que les personnes n'avaient pas ete cherchees.
-       *
-       * Desormais le panneau reste ouvert pour porter l'inventaire -- c'est
-       * exactement le moment ou l'utilisateur en a besoin.
-       *
-       * Le titre dit ce que l'analyse A TROUVE, pas l'etat de la liste.
-       * Premiere version : « Aucun candidat détecté » des que la liste est
-       * vide -- donc aussi apres « Tout baliser », ou le panneau affichait
-       * « Aucun candidat détecté » sous un bandeau annoncant « 4 candidats
-       * ajoutés au registre ». Une liste videe par l'utilisateur n'est pas
-       * une analyse bredouille.
-       */
       this.#suggestionsPane.hidden = !inventairePertinent;
       replaceChildren(
         this.#suggestionsPane,
@@ -920,15 +851,13 @@ export class ZoneSourceView {
                 class: 'panel__title',
                 text:
                   this.#analyzedFound === 0
-                    ? 'Aucun candidat détecté'
-                    : 'Tous les candidats ont été traités',
+                    ? tr(locale, 'Aucun candidat détecté', 'No candidates detected')
+                    : tr(locale, 'Tous les candidats ont été traités', 'All candidates reviewed'),
               }),
-              this.#buildCoverageNotice(),
+              this.#buildCoverageNotice(locale),
             ]
           : []),
       );
-      // Dernier candidat traite : la liste disparait sous le focus. On rend
-      // la main au champ, pas a `<body>`.
       if (this.#pendingSuggestionFocus !== null) {
         this.#pendingSuggestionFocus = null;
         this.#textarea.focus();
@@ -937,11 +866,6 @@ export class ZoneSourceView {
     }
     this.#suggestionsPane.hidden = false;
 
-    // La liste est bornee en hauteur, donc elle defile sur elle-meme. Elle
-    // est reconstruite a chaque rendu : sans report du defilement, valider
-    // un candidat faisait sauter le contenu de 151 px sous l'oeil -- mesure
-    // du 27 novembre 2026 sur 24 candidats. Meme famille que le saut
-    // signale en recette.
     const previous = this.#suggestionsPane.querySelector('.suggestions__list');
     const keptScroll = previous === null ? 0 : previous.scrollTop;
 
@@ -954,24 +878,37 @@ export class ZoneSourceView {
         el(
           'li',
           { class: 'suggestion', dataset: { rank: String(position) } },
-          el('span', { class: 'suggestion__kind', text: suggestion.kind }),
+          el('span', { class: 'suggestion__kind', text: detectorKindLabel(suggestion.kind, locale) }),
           el('span', { class: 'suggestion__value', text: suggestion.value }),
           el('span', {
             class: 'counter',
-            text: suggestion.confidence === 'high' ? 'clé vérifiée' : 'à vérifier',
+            text:
+              suggestion.confidence === 'high'
+                ? tr(locale, 'clé vérifiée', 'checksum verified')
+                : tr(locale, 'à vérifier', 'review'),
           }),
-          button('Baliser', {
+          button(tr(locale, 'Baliser', 'Tag'), {
             class: 'btn btn--small btn--primary',
-            label: `Baliser ${suggestion.value} en ${suggestion.category}`,
+            label: tr(
+              locale,
+              `Baliser ${suggestion.value} en ${suggestion.category}`,
+              `Tag ${suggestion.value} as ${suggestion.category}`,
+            ),
             onClick: () => {
               this.#pendingSuggestionFocus = position;
               this.#app.acceptSuggestion(suggestion);
-              this.#announcer.announce(`${suggestion.value} ajouté au registre.`);
+              this.#announcer.announce(
+                tr(
+                  locale,
+                  `${suggestion.value} ajouté au registre.`,
+                  `${suggestion.value} added to registry.`,
+                ),
+              );
             },
           }),
-          button('Ignorer', {
+          button(tr(locale, 'Ignorer', 'Ignore'), {
             class: 'btn btn--small',
-            label: `Ignorer ${suggestion.value}`,
+            label: tr(locale, `Ignorer ${suggestion.value}`, `Ignore ${suggestion.value}`),
             onClick: () => {
               this.#pendingSuggestionFocus = position;
               this.#app.dismissSuggestion(suggestion);
@@ -988,20 +925,27 @@ export class ZoneSourceView {
         { class: 'panel__head' },
         el('h3', {
           class: 'panel__title',
-          text: `Candidats détectés localement (${String(suggestions.length)})`,
+          text: tr(
+            locale,
+            `Candidats détectés localement (${String(suggestions.length)})`,
+            `Locally detected candidates (${String(suggestions.length)})`,
+          ),
         }),
-        // Ces deux actions VIDENT le panneau, donc detruisent le bouton qui
-        // a le focus. Le rang en attente fait rendre la main au champ
-        // plutot qu'a `<body>`.
-        button('Tout baliser', {
+        button(tr(locale, 'Tout baliser', 'Tag all'), {
           class: 'btn btn--small',
           onClick: () => {
             this.#pendingSuggestionFocus = 0;
             const count = this.#app.acceptAllSuggestions();
-            this.#announcer.announce(`${String(count)} candidats ajoutés au registre.`);
+            this.#announcer.announce(
+              tr(
+                locale,
+                `${String(count)} candidats ajoutés au registre.`,
+                `${String(count)} candidate${count === 1 ? '' : 's'} added to registry.`,
+              ),
+            );
           },
         }),
-        button('Tout ignorer', {
+        button(tr(locale, 'Tout ignorer', 'Ignore all'), {
           class: 'btn btn--small',
           onClick: () => {
             this.#pendingSuggestionFocus = 0;
@@ -1012,15 +956,14 @@ export class ZoneSourceView {
       el(
         'p',
         { class: 'muted' },
-        'Aucun remplacement n’a eu lieu : validez chaque candidat pour le baliser.',
+        tr(
+          locale,
+          'Aucun remplacement n’a eu lieu : validez chaque candidat pour le baliser.',
+          'Nothing has been replaced yet: approve each candidate to tag it.',
+        ),
       ),
       list,
-      // L'inventaire figure AUSSI quand des candidats ont ete trouves : c'est
-      // meme la le cas dangereux. Apres « Tout baliser » sur le texte
-      // d'exemple, le compteur affiche « 4 balises » et trois personnes
-      // nommees partent encore en clair. Un utilisateur a qui l'outil vient
-      // de trouver quatre choses croit raisonnablement qu'il a tout trouve.
-      this.#buildCoverageNotice(),
+      this.#buildCoverageNotice(locale),
     );
 
     list.scrollTop = keptScroll;

@@ -13,7 +13,12 @@
 
 import type { AppController, AppSnapshot } from '../app-controller.ts';
 import type { Announcer } from '../a11y.ts';
-import { DEFAULT_CATEGORIES, type RegistryEntry } from '../../core/types.ts';
+import {
+  defaultCategoriesForLocale,
+  defaultFallbackCategory,
+  type Locale,
+  type RegistryEntry,
+} from '../../core/types.ts';
 import type { Persistence } from '../../core/storage.ts';
 import { formatToken } from '../../core/tokens.ts';
 import { isExpired, parseReference } from '../../core/reference.ts';
@@ -30,25 +35,18 @@ import {
 } from '../../core/portability.ts';
 import type { VaultEnvelope } from '../../core/crypto-vault.ts';
 import { button, el, replaceChildren } from '../dom.ts';
+import { tr } from '../i18n.ts';
 
 export interface RegistryPanelDeps {
   readonly app: AppController;
   readonly announcer: Announcer;
-  /** Demande une confirmation modale ; resout a `true` si l'action est validee. */
   readonly confirm: (title: string, message: string, danger?: boolean) => Promise<boolean>;
-  /**
-   * Demande une phrase de passe ; resout a `null` si l'utilisateur annule.
-   * `confirm` exige une seconde saisie concordante : a la creation du coffre
-   * seulement, ou une faute de frappe est irrecuperable.
-   */
-  /** La persistance, pour la table de jetons du referentiel. */
   readonly persistence: Persistence;
   readonly askPassphrase: (
     title: string,
     message: string,
     options?: { readonly confirm?: boolean },
   ) => Promise<string | null>;
-  /** Demande une valeur texte ; resout a `null` si l'utilisateur annule. */
   readonly askText: (
     title: string,
     message: string,
@@ -56,16 +54,27 @@ export interface RegistryPanelDeps {
   ) => Promise<string | null>;
 }
 
-const VAULT_LABELS: Readonly<Record<AppSnapshot['vault'], string>> = {
-  clear: 'Favoris : clair',
-  unlocked: 'Coffre : déchiffré',
-  locked: 'Coffre : verrouillé',
-};
+function vaultLabel(vault: AppSnapshot['vault'], locale: Locale): string {
+  switch (vault) {
+    case 'clear':
+      return tr(locale, 'Favoris : clair', 'Favorites: plain');
+    case 'unlocked':
+      return tr(locale, 'Coffre : déchiffré', 'Vault: unlocked');
+    case 'locked':
+      return tr(locale, 'Coffre : verrouillé', 'Vault: locked');
+  }
+}
 
 export class RegistryPanelView {
   readonly root: HTMLElement;
   readonly #deps: RegistryPanelDeps;
 
+  readonly #title = el('h2', {
+    class: 'panel__title',
+    text: 'Registre',
+    attrs: { id: 'registry-title' },
+  });
+  readonly #addButton: HTMLButtonElement;
   readonly #search = el('input', {
     class: 'input',
     attrs: { type: 'search', placeholder: 'Filtrer le registre', 'aria-label': 'Filtrer le registre' },
@@ -77,16 +86,6 @@ export class RegistryPanelView {
     class: 'sr-only',
     attrs: { type: 'file', accept: 'application/json,.json', 'aria-label': 'Importer des favoris' },
   });
-
-  /*
-   * Champ fichier DISTINCT de celui des favoris.
-   *
-   * Un seul champ partage obligerait a deviner, au moment du `change`, lequel
-   * des deux imports l'usager voulait. On devinerait d'apres le contenu du
-   * fichier -- donc on lirait un referentiel chiffre comme un coffre de
-   * favoris avant de s'apercevoir de l'erreur, et le message d'echec
-   * parlerait du mauvais format.
-   */
   readonly #referenceInput = el('input', {
     class: 'sr-only',
     attrs: {
@@ -96,27 +95,21 @@ export class RegistryPanelView {
     },
   });
 
+  #locale: Locale = 'fr';
   #filter = '';
-  /**
-   * Entrees depliees et groupes ouverts.
-   *
-   * La liste est reconstruite a chaque changement : sans memoire explicite,
-   * replier/deplier serait perdu des qu'on coche une case.
-   */
   readonly #expanded = new Set<string>();
   readonly #openGroups = new Set<string>(['temporary']);
-  /**
-   * Rang a qui rendre le focus apres une suppression, et dans quel groupe.
-   *
-   * Une suppression est la seule action du registre qui fait disparaitre sa
-   * propre cible : on ne peut pas rendre le focus a l'element d'origine, il
-   * faut le rendre a la POSITION qu'il occupait.
-   */
   #pendingRemoval: { readonly scope: RegistryEntry['scope']; readonly position: number } | null =
     null;
 
   constructor(deps: RegistryPanelDeps) {
     this.#deps = deps;
+    this.#addButton = button('Ajouter une entrée', {
+      class: 'btn btn--small',
+      onClick: () => {
+        void this.#addEntry();
+      },
+    });
     this.root = this.#build();
 
     this.#search.addEventListener('input', () => {
@@ -129,7 +122,7 @@ export class RegistryPanelView {
     this.#fileInput.addEventListener('change', () => {
       void this.#importFile();
     });
-      }
+  }
 
   #build(): HTMLElement {
     const body = el(
@@ -145,53 +138,50 @@ export class RegistryPanelView {
     return el(
       'section',
       { class: 'panel', attrs: { 'aria-labelledby': 'registry-title' } },
-      el(
-        'div',
-        { class: 'panel__head' },
-        el('h2', { class: 'panel__title', text: 'Registre', attrs: { id: 'registry-title' } }),
-        button('Ajouter une entrée', {
-          class: 'btn btn--small',
-          onClick: () => {
-            void this.#addEntry();
-          },
-        }),
-        this.#vaultBadge,
-      ),
+      el('div', { class: 'panel__head' }, this.#title, this.#addButton, this.#vaultBadge),
       body,
+    );
+  }
+
+  #applyLocale(locale: Locale): void {
+    if (this.#locale === locale) return;
+    this.#locale = locale;
+    this.#title.textContent = tr(locale, 'Registre', 'Registry');
+    this.#addButton.textContent = tr(locale, 'Ajouter une entrée', 'Add entry');
+    const filterLabel = tr(locale, 'Filtrer le registre', 'Filter registry');
+    this.#search.setAttribute('placeholder', filterLabel);
+    this.#search.setAttribute('aria-label', filterLabel);
+    this.#fileInput.setAttribute(
+      'aria-label',
+      tr(locale, 'Importer des favoris', 'Import favorites'),
+    );
+    this.#referenceInput.setAttribute(
+      'aria-label',
+      tr(locale, 'Importer un référentiel', 'Import organization reference'),
     );
   }
 
   // -- Mise a jour ---------------------------------------------------------
 
   update(snapshot: AppSnapshot): void {
-    this.#vaultBadge.textContent = VAULT_LABELS[snapshot.vault];
+    const locale = snapshot.prefs.locale;
+    this.#applyLocale(locale);
+    this.#vaultBadge.textContent = vaultLabel(snapshot.vault, locale);
     this.#vaultBadge.dataset['state'] = snapshot.vault;
-    // Filtrer zero entree n'a pas de sens. Le champ reste si un filtre est
-    // actif, sinon on ne pourrait plus l'effacer.
     this.#search.hidden = snapshot.entries.length === 0 && this.#filter === '';
     this.#renderVaultActions(snapshot);
     this.#renderList(snapshot);
   }
 
-  /**
-   * Boutons du coffre, reduits a ceux qui ont une prise.
-   *
-   * Sur un registre vierge l'application affichait « Chiffrer les favoris »,
-   * « Exporter » et un « Effacer les favoris » rouge, pour zero entree. Un
-   * bouton destructif propose dans le vide est pire qu'inutile : il apprend
-   * a ne plus lire les boutons. « Importer » reste, c'est par la qu'on
-   * remplit un registre vide.
-   */
   #renderVaultActions(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
     const actions: HTMLElement[] = [];
     const hasFavorites = snapshot.entries.some((entry) => entry.scope === 'favorite');
-    // Un coffre verrouille cache son contenu : on ne peut pas conclure qu'il
-    // est vide, donc ses actions restent offertes.
     const vaultHasContent = hasFavorites || snapshot.vault === 'locked';
 
     if (snapshot.vault === 'clear' && hasFavorites) {
       actions.push(
-        button('Chiffrer les favoris', {
+        button(tr(locale, 'Chiffrer les favoris', 'Encrypt favorites'), {
           dataset: { vault: 'encrypt' },
           class: 'btn btn--small',
           onClick: this.#vaultAction('encrypt', () => this.#enableEncryption()),
@@ -200,12 +190,12 @@ export class RegistryPanelView {
     }
     if (snapshot.vault === 'locked') {
       actions.push(
-        button('Déverrouiller', {
+        button(tr(locale, 'Déverrouiller', 'Unlock'), {
           dataset: { vault: 'unlock' },
           class: 'btn btn--small btn--primary',
           onClick: this.#vaultAction('unlock', () => this.#unlock()),
         }),
-        button('Réinitialiser le coffre', {
+        button(tr(locale, 'Réinitialiser le coffre', 'Reset vault'), {
           dataset: { vault: 'reset' },
           class: 'btn btn--small btn--danger',
           onClick: this.#vaultAction('reset', () => this.#resetVault()),
@@ -214,15 +204,15 @@ export class RegistryPanelView {
     }
     if (snapshot.vault === 'unlocked') {
       actions.push(
-        button('Verrouiller', {
+        button(tr(locale, 'Verrouiller', 'Lock'), {
           dataset: { vault: 'lock' },
           class: 'btn btn--small',
           onClick: this.#vaultAction('lock', () => {
             this.#deps.app.lockVault();
-            this.#deps.announcer.announce('Coffre verrouillé.');
+            this.#deps.announcer.announce(tr(locale, 'Coffre verrouillé.', 'Vault locked.'));
           }),
         }),
-        button('Repasser en clair', {
+        button(tr(locale, 'Repasser en clair', 'Switch to plaintext'), {
           dataset: { vault: 'clear' },
           class: 'btn btn--small',
           onClick: this.#vaultAction('clear', () => this.#disableEncryption()),
@@ -232,7 +222,7 @@ export class RegistryPanelView {
 
     if (vaultHasContent) {
       actions.push(
-        button('Exporter', {
+        button(tr(locale, 'Exporter', 'Export'), {
           dataset: { vault: 'export' },
           class: 'btn btn--small',
           onClick: this.#vaultAction('export', () => this.#exportFavorites()),
@@ -240,27 +230,34 @@ export class RegistryPanelView {
       );
     }
     actions.push(
-      button('Importer', {
-          dataset: { vault: 'import' },
-          class: 'btn btn--small',
+      button(tr(locale, 'Importer', 'Import'), {
+        dataset: { vault: 'import' },
+        class: 'btn btn--small',
         onClick: () => {
           this.#fileInput.click();
         },
       }),
-      button(snapshot.reference === 'absent' ? 'Référentiel…' : 'Remplacer le référentiel…', {
-        dataset: { vault: 'reference' },
-        class: 'btn btn--small',
-        label: 'Importer un référentiel de votre organisation',
-        onClick: () => {
-          this.#referenceInput.click();
+      button(
+        snapshot.reference === 'absent'
+          ? tr(locale, 'Référentiel…', 'Reference…')
+          : tr(locale, 'Remplacer le référentiel…', 'Replace reference…'),
+        {
+          dataset: { vault: 'reference' },
+          class: 'btn btn--small',
+          label: tr(
+            locale,
+            'Importer un référentiel de votre organisation',
+            'Import an organization reference file',
+          ),
+          onClick: () => {
+            this.#referenceInput.click();
+          },
         },
-      }),
+      ),
     );
     if (snapshot.reference === 'locked') {
-      // L'action PRINCIPALE quand il est verrouille : c'est l'etat frequent,
-      // pas l'exception, puisque la cle vit en RAM seule.
       actions.push(
-        button('Déverrouiller le référentiel', {
+        button(tr(locale, 'Déverrouiller le référentiel', 'Unlock reference'), {
           dataset: { vault: 'reference-unlock' },
           class: 'btn btn--small btn--primary',
           onClick: () => {
@@ -271,7 +268,7 @@ export class RegistryPanelView {
     }
     if (snapshot.reference !== 'absent') {
       actions.push(
-        button('Oublier le référentiel', {
+        button(tr(locale, 'Oublier le référentiel', 'Forget reference'), {
           dataset: { vault: 'reference-forget' },
           class: 'btn btn--small btn--danger',
           onClick: () => {
@@ -282,7 +279,7 @@ export class RegistryPanelView {
     }
     if (vaultHasContent) {
       actions.push(
-        button('Effacer les favoris', {
+        button(tr(locale, 'Effacer les favoris', 'Erase favorites'), {
           dataset: { vault: 'erase' },
           class: 'btn btn--small btn--danger',
           onClick: this.#vaultAction('erase', () => this.#deleteFavorites()),
@@ -293,31 +290,12 @@ export class RegistryPanelView {
     replaceChildren(this.#vaultActions, ...actions);
   }
 
-  /**
-   * Rend le focus au bouton de coffre, une fois l'action terminee.
-   *
-   * Deux pieges, mesures au navigateur le 27 novembre 2026 :
-   *
-   *  - une action de coffre qui REUSSIT reconstruit la rangee, donc detruit
-   *    le bouton qui avait le focus ;
-   *  - une qui ECHOUE -- phrase de passe refusee -- ne change aucun etat,
-   *    donc ne declenche aucun rendu. Accrocher la restitution au rendu ne
-   *    couvrait que le premier cas, et le focus repartait sur le champ
-   *    source, a l'autre bout de la page, alors que l'utilisateur voulait
-   *    reessayer.
-   *
-   * On l'accroche donc a la fin de l'action elle-meme, succes ou echec. Si
-   * le bouton a disparu parce que l'etat a change (« Verrouiller » remplace
-   * « Deverrouiller »), on prend le premier de la rangee : celui de l'etat
-   * atteint.
-   */
   #focusVaultButton(name: string): void {
     const same = this.#vaultActions.querySelector<HTMLElement>(`[data-vault="${name}"]`);
     const target = same ?? this.#vaultActions.querySelector<HTMLElement>('[data-vault]');
     target?.focus();
   }
 
-  /** Enveloppe une action de coffre : elle rendra le focus a son bouton. */
   #vaultAction(name: string, run: () => void | Promise<void>): () => void {
     return () => {
       void (async () => {
@@ -330,13 +308,6 @@ export class RegistryPanelView {
     };
   }
 
-  /**
-   * Entrees d'un groupe effectivement affichees, filtre courant compris.
-   *
-   * Source unique : le rang retenu pour rendre le focus apres une suppression
-   * doit etre compte sur la MEME liste que celle qui est rendue, sinon un
-   * filtre actif le decale.
-   */
   #visibleIn(
     scope: RegistryEntry['scope'],
     snapshot: AppSnapshot = this.#deps.app.snapshot(),
@@ -349,6 +320,7 @@ export class RegistryPanelView {
   }
 
   #renderList(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
     const focused = this.#captureFocus();
 
     const temporary = this.#visibleIn('temporary', snapshot);
@@ -357,42 +329,38 @@ export class RegistryPanelView {
 
     replaceChildren(
       this.#listHost,
-      /*
-       * Le referentiel EN PREMIER, et pas par courtoisie : c'est la couche
-       * de plus haut rang, celle qui l'emporte a longueur egale. L'afficher
-       * sous les entrees personnelles laisserait croire l'inverse.
-       *
-       * Le groupe ne s'affiche que s'il y a des regles -- un groupe vide
-       * permanent occuperait la place et suggererait une fonction absente a
-       * qui n'a pas de referentiel.
-       */
       ...(reference.length === 0
         ? []
         : [
             this.#renderGroup(
               'reference',
-              'Référentiel',
-              'Règles de votre organisation. Non modifiables ici.',
+              tr(locale, 'Référentiel', 'Reference'),
+              tr(
+                locale,
+                'Règles de votre organisation. Non modifiables ici.',
+                'Organization rules. Read-only here.',
+              ),
               reference,
               snapshot,
             ),
           ]),
       this.#renderGroup(
         'temporary',
-        'Temporaires',
-        // Phrase LUE, pas recopiee : voir `storageLifetime`. Celle qui vivait
-        // ici disait « a la fermeture du navigateur », ce qui est faux -- et
-        // faux dans le sens qui rassure a tort.
-        storageLifetime(STORAGE_KEYS.session),
+        tr(locale, 'Temporaires', 'Temporary'),
+        storageLifetime(STORAGE_KEYS.session, locale),
         temporary,
         snapshot,
       ),
       this.#renderGroup(
         'favorite',
-        'Favoris',
+        tr(locale, 'Favoris', 'Favorites'),
         snapshot.vault === 'locked'
-          ? 'Coffre verrouillé : déverrouillez pour les afficher.'
-          : storageLifetime(STORAGE_KEYS.favorites),
+          ? tr(
+              locale,
+              'Coffre verrouillé : déverrouillez pour les afficher.',
+              'Vault locked: unlock to display saved favorites.',
+            )
+          : storageLifetime(STORAGE_KEYS.favorites, locale),
         favorites,
         snapshot,
       ),
@@ -404,15 +372,6 @@ export class RegistryPanelView {
     else this.#focusAfterRemoval(removal);
   }
 
-  /**
-   * Rend le focus apres une suppression : au resume de la ligne qui a pris la
-   * place, sinon au titre du groupe.
-   *
-   * On vise le `<summary>` et non un bouton d'action : un bouton d'action vit
-   * dans le volet DEPLIE de la ligne, qui peut etre replie, et le focus sur
-   * un element non rendu est perdu sans bruit. Le resume, lui, est toujours
-   * visible des que le groupe est ouvert.
-   */
   #focusAfterRemoval(removal: {
     readonly scope: RegistryEntry['scope'];
     readonly position: number;
@@ -433,13 +392,6 @@ export class RegistryPanelView {
     (target ?? title)?.focus();
   }
 
-  /**
-   * Groupe repliable.
-   *
-   * Sur un document reel le registre depasse vite la trentaine d'entrees :
-   * en cartes depliees, le panneau devient illisible. `<details>` natif plutot
-   * qu'un repli maison : clavier, lecteur d'ecran et etat `open` gratuits.
-   */
   #renderGroup(
     key: string,
     title: string,
@@ -447,6 +399,7 @@ export class RegistryPanelView {
     entries: readonly RegistryEntry[],
     snapshot: AppSnapshot,
   ): HTMLElement {
+    const locale = snapshot.prefs.locale;
     const list = el('ul', { class: 'registry-list' });
     for (const entry of entries) list.append(this.#renderEntry(entry, snapshot));
 
@@ -464,39 +417,60 @@ export class RegistryPanelView {
 
     const body: (Node | string)[] = [el('p', { class: 'muted', text: hint })];
 
-    // Passage groupe en favori : sur un document deja balise, promouvoir
-    // trente entites une par une n'est pas une interface, c'est une corvee.
     if (key === 'temporary' && entries.length > 0) {
-      const bulk = button(`Tout mettre en favori (${String(entries.length)})`, {
-        class: 'btn btn--small',
-        onClick: () => {
-          void this.#promoteAll(entries);
+      const bulk = button(
+        tr(
+          locale,
+          `Tout mettre en favori (${String(entries.length)})`,
+          `Save all as favorites (${String(entries.length)})`,
+        ),
+        {
+          class: 'btn btn--small',
+          onClick: () => {
+            void this.#promoteAll(entries);
+          },
         },
-      });
+      );
       bulk.disabled = !this.#deps.app.canWriteFavorites();
       if (bulk.disabled) {
-        bulk.title = 'Coffre verrouillé : déverrouillez-le pour enregistrer des favoris.';
+        bulk.title = tr(
+          locale,
+          'Coffre verrouillé : déverrouillez-le pour enregistrer des favoris.',
+          'Vault locked: unlock it to save favorites.',
+        );
       }
       body.push(bulk);
     }
 
-    body.push(entries.length === 0 ? el('p', { class: 'muted', text: 'Aucune entrée.' }) : list);
+    body.push(
+      entries.length === 0
+        ? el('p', { class: 'muted', text: tr(locale, 'Aucune entrée.', 'No entries.') })
+        : list,
+    );
 
     group.append(el('summary', { class: 'registry-group__title' }, ...head), ...body);
     return group;
   }
 
-  /** Promeut en favori toutes les entrées temporaires affichées. */
   async #promoteAll(entries: readonly RegistryEntry[]): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     if (!this.#deps.app.canWriteFavorites()) {
       this.#deps.announcer.alert(
-        'Coffre verrouillé : déverrouillez-le avant d’enregistrer des favoris.',
+        tr(
+          locale,
+          'Coffre verrouillé : déverrouillez-le avant d’enregistrer des favoris.',
+          'Vault locked: unlock it before saving favorites.',
+        ),
       );
       return;
     }
     const ok = await this.#deps.confirm(
-      'Tout mettre en favori ?',
-      `${String(entries.length)} entrée(s) temporaire(s) seront conservées entre les sessions. Les jetons ne changent pas.`,
+      tr(locale, 'Tout mettre en favori ?', 'Save all as favorites?'),
+      tr(
+        locale,
+        `${String(entries.length)} entrée(s) temporaire(s) seront conservées entre les sessions. Les jetons ne changent pas.`,
+        `${String(entries.length)} temporary entry(ies) will be kept across sessions. Tokens do not change.`,
+      ),
     );
     if (!ok) return;
 
@@ -505,10 +479,17 @@ export class RegistryPanelView {
       if (this.#deps.app.setEntryScope(entry.id, 'favorite')) moved += 1;
     }
     await this.#deps.app.flush();
-    this.#deps.announcer.announce(`${String(moved)} entrée(s) ajoutée(s) aux favoris.`);
+    this.#deps.announcer.announce(
+      tr(
+        locale,
+        `${String(moved)} entrée(s) ajoutée(s) aux favoris.`,
+        `${String(moved)} entry(ies) saved to favorites.`,
+      ),
+    );
   }
 
   #renderEntry(entry: RegistryEntry, snapshot: AppSnapshot): HTMLElement {
+    const locale = snapshot.prefs.locale;
     const app = this.#deps.app;
     const token = formatToken(entry.category, entry.index);
     const occurrences = snapshot.anonymized.countsByEntryId.get(entry.id) ?? 0;
@@ -521,7 +502,7 @@ export class RegistryPanelView {
     ): HTMLButtonElement =>
       button(label, {
         class: `btn btn--small${extra.danger === true ? ' btn--danger' : ''}`,
-        label: `${label} : ${entry.value}`,
+        label: `${label}: ${entry.value}`,
         dataset: { entry: entry.id, action },
         ...(extra.pressed === undefined ? {} : { pressed: extra.pressed }),
         onClick,
@@ -543,25 +524,16 @@ export class RegistryPanelView {
       app.updateEntry(entry.id, { accentInsensitive: accentBox.checked });
     });
 
-    // Changement de catégorie : le jeton est réattribué dans la nouvelle
-    // catégorie, jamais réutilisé tel quel. Un [NOM_3] devenu PRENOM serait
-    // incohérent, et reprendre l'indice casserait la monotonie.
     const categorySelect = el('select', {
       class: 'select',
       dataset: { entry: entry.id, action: 'category' },
-      attrs: { 'aria-label': `Catégorie de ${entry.value}` },
+      attrs: { 'aria-label': tr(locale, `Catégorie de ${entry.value}`, `Category for ${entry.value}`) },
     });
     for (const category of this.#categories(snapshot)) {
       const option = el('option', { text: category, attrs: { value: category } });
       if (category === entry.category) option.selected = true;
       categorySelect.append(option);
     }
-    /*
-     * Les reglages d'une regle du referentiel viennent du fichier : categorie,
-     * casse et accents sont decides par le RSSI, par regle -- un acronyme de
-     * trois lettres ne tolere pas le meme laxisme qu'un patronyme. On desactive
-     * les controles plutot que de les laisser repondre dans le vide.
-     */
     const verrouille = entry.scope === 'reference';
     categorySelect.disabled = verrouille;
     caseBox.disabled = verrouille;
@@ -569,7 +541,13 @@ export class RegistryPanelView {
 
     categorySelect.addEventListener('change', () => {
       app.updateEntry(entry.id, { category: categorySelect.value });
-      this.#deps.announcer.announce(`${entry.value} déplacé dans ${categorySelect.value}.`);
+      this.#deps.announcer.announce(
+        tr(
+          locale,
+          `${entry.value} déplacé dans ${categorySelect.value}.`,
+          `${entry.value} moved to ${categorySelect.value}.`,
+        ),
+      );
     });
 
     const details = el('details', {
@@ -591,75 +569,86 @@ export class RegistryPanelView {
         el('span', {
           class: 'entry__count',
           text: `${String(occurrences)} occ.`,
-          attrs: { 'aria-label': `${String(occurrences)} occurrences dans le texte source` },
+          attrs: {
+            'aria-label': tr(
+              locale,
+              `${String(occurrences)} occurrences dans le texte source`,
+              `${String(occurrences)} occurrences in source text`,
+            ),
+          },
         }),
       ),
       el(
         'div',
         { class: 'field' },
-        el('span', { class: 'field__label', text: 'Catégorie' }),
+        el('span', { class: 'field__label', text: tr(locale, 'Catégorie', 'Category') }),
         categorySelect,
       ),
       el(
         'div',
         { class: 'entry__options' },
-        el('label', { class: 'checkbox' }, caseBox, 'Casse ignorée'),
-        el('label', { class: 'checkbox' }, accentBox, 'Accents ignorés'),
+        el('label', { class: 'checkbox' }, caseBox, tr(locale, 'Casse ignorée', 'Ignore case')),
+        el('label', { class: 'checkbox' }, accentBox, tr(locale, 'Accents ignorés', 'Ignore accents')),
       ),
       el(
         'div',
         { class: 'entry__actions' },
         ...(entry.scope === 'reference' && snapshot.referenceLockDeactivation
-          ? [el('span', { class: 'muted', text: 'Verrouillé par le référentiel.' })]
+          ? [
+              el('span', {
+                class: 'muted',
+                text: tr(locale, 'Verrouillé par le référentiel.', 'Locked by organization reference.'),
+              }),
+            ]
           : [
               control(
-                entry.active ? 'Désactiver' : 'Activer',
+                entry.active
+                  ? tr(locale, 'Désactiver', 'Disable')
+                  : tr(locale, 'Activer', 'Enable'),
                 'toggle',
                 () => {
                   app.toggleEntryActive(entry.id);
                   this.#deps.announcer.announce(
-                    entry.active ? `${token} désactivé.` : `${token} réactivé.`,
+                    entry.active
+                      ? tr(locale, `${token} désactivé.`, `${token} disabled.`)
+                      : tr(locale, `${token} réactivé.`, `${token} enabled.`),
                   );
                 },
                 { pressed: !entry.active },
               ),
             ]),
-        /*
-         * Une regle du referentiel n'expose ni promotion, ni renommage, ni
-         * suppression. Le controleur les refuse deja -- c'est la garde qui
-         * compte -- mais afficher des boutons qui ne font rien est pire que
-         * de ne pas les afficher : l'usager clique, rien ne bouge, et il
-         * n'apprend pas pourquoi.
-         *
-         * La DESACTIVATION, elle, reste offerte sauf si le RSSI l'a verrouillee
-         * par `verrouillerDesactivation: true` dans le fichier.
-         */
         ...(entry.scope === 'reference'
           ? []
           : [
               control(
-                entry.scope === 'favorite' ? 'Rendre temporaire' : 'Mettre en favori',
+                entry.scope === 'favorite'
+                  ? tr(locale, 'Rendre temporaire', 'Make temporary')
+                  : tr(locale, 'Mettre en favori', 'Save as favorite'),
                 'scope',
                 () => {
                   const next = entry.scope === 'favorite' ? 'temporary' : 'favorite';
                   if (!app.setEntryScope(entry.id, next)) {
                     this.#deps.announcer.alert(
-                      'Coffre verrouillé : déverrouillez-le avant d’enregistrer des favoris.',
+                      tr(
+                        locale,
+                        'Coffre verrouillé : déverrouillez-le avant d’enregistrer des favoris.',
+                        'Vault locked: unlock it before saving favorites.',
+                      ),
                     );
                     return;
                   }
                   this.#deps.announcer.announce(
                     next === 'favorite'
-                      ? `${token} ajouté aux favoris.`
-                      : `${token} redevenu temporaire.`,
+                      ? tr(locale, `${token} ajouté aux favoris.`, `${token} saved to favorites.`)
+                      : tr(locale, `${token} redevenu temporaire.`, `${token} set back to temporary.`),
                   );
                 },
               ),
-              control('Renommer', 'rename', () => {
+              control(tr(locale, 'Renommer', 'Rename'), 'rename', () => {
                 void this.#renameEntry(entry);
               }),
               control(
-                'Supprimer',
+                tr(locale, 'Supprimer', 'Delete'),
                 'remove',
                 () => {
                   void this.#removeEntry(entry, token);
@@ -672,9 +661,8 @@ export class RegistryPanelView {
     return el('li', {}, details);
   }
 
-  /** Catégories proposées : celles par défaut, plus celles déjà en usage. */
   #categories(snapshot: AppSnapshot): string[] {
-    const known = new Set<string>(DEFAULT_CATEGORIES);
+    const known = new Set<string>(defaultCategoriesForLocale(snapshot.prefs.locale));
     for (const entry of snapshot.entries) known.add(entry.category);
     return [...known].sort((a, b) => a.localeCompare(b));
   }
@@ -699,73 +687,95 @@ export class RegistryPanelView {
 
   // -- Actions -------------------------------------------------------------
 
-  /**
-   * Crée une entrée sans passer par une sélection dans le texte.
-   *
-   * Nécessaire : on connaît souvent les valeurs à masquer avant d'avoir le
-   * document sous les yeux, et une entité peut devoir être balisée alors
-   * qu'elle n'apparaît pas encore dans la zone source.
-   */
   async #addEntry(): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const value = await this.#deps.askText(
-      'Ajouter une entrée au registre',
-      'La valeur sera masquée partout où elle apparaît, aujourd’hui comme dans les textes suivants.',
-      { label: 'Valeur à masquer' },
+      tr(locale, 'Ajouter une entrée au registre', 'Add registry entry'),
+      tr(
+        locale,
+        'La valeur sera masquée partout où elle apparaît, aujourd’hui comme dans les textes suivants.',
+        'The value will be masked wherever it appears, both now and in subsequent texts.',
+      ),
+      { label: tr(locale, 'Valeur à masquer', 'Value to mask') },
     );
     if (value === null || value.trim() === '') return;
 
-    const created = this.#deps.app.addEntry({ value, category: 'AUTRE' });
+    const created = this.#deps.app.addEntry({
+      value,
+      category: defaultFallbackCategory(locale),
+    });
     if (created === null) {
-      this.#deps.announcer.alert('Entrée non créée : valeur vide.');
+      this.#deps.announcer.alert(
+        tr(locale, 'Entrée non créée : valeur vide.', 'Entry not created: empty value.'),
+      );
       return;
     }
-    // On déplie l'entrée neuve : la catégorie par défaut est rarement la
-    // bonne, et c'est dans le volet déplié qu'on la change.
     this.#expanded.add(created.id);
     this.#renderList(this.#deps.app.snapshot());
     this.#deps.announcer.announce(
-      `${created.value} ajouté au registre en ${formatToken(created.category, created.index)}. Choisissez sa catégorie.`,
+      tr(
+        locale,
+        `${created.value} ajouté au registre en ${formatToken(created.category, created.index)}. Choisissez sa catégorie.`,
+        `${created.value} added as ${formatToken(created.category, created.index)}. Choose its category.`,
+      ),
     );
   }
 
   async #renameEntry(entry: RegistryEntry): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const next = await this.#deps.askText(
-      'Modifier la valeur',
-      `Cette balise reste ${formatToken(entry.category, entry.index)} : seule la valeur masquée change.`,
-      { label: 'Valeur à masquer', value: entry.value },
+      tr(locale, 'Modifier la valeur', 'Edit value'),
+      tr(
+        locale,
+        `Cette balise reste ${formatToken(entry.category, entry.index)} : seule la valeur masquée change.`,
+        `This token stays ${formatToken(entry.category, entry.index)}: only the masked value changes.`,
+      ),
+      { label: tr(locale, 'Valeur à masquer', 'Value to mask'), value: entry.value },
     );
     if (next === null || next.trim() === '') return;
     this.#deps.app.updateEntry(entry.id, { value: next });
-    this.#deps.announcer.announce(`Valeur mise à jour pour ${formatToken(entry.category, entry.index)}.`);
+    this.#deps.announcer.announce(
+      tr(
+        locale,
+        `Valeur mise à jour pour ${formatToken(entry.category, entry.index)}.`,
+        `Value updated for ${formatToken(entry.category, entry.index)}.`,
+      ),
+    );
   }
 
   async #removeEntry(entry: RegistryEntry, token: string): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const ok = await this.#deps.confirm(
-      'Supprimer cette balise ?',
-      `${token} correspond à « ${entry.value} ». Le jeton ne sera jamais réattribué à une autre valeur.`,
+      tr(locale, 'Supprimer cette balise ?', 'Delete this token?'),
+      tr(
+        locale,
+        `${token} correspond à « ${entry.value} ». Le jeton ne sera jamais réattribué à une autre valeur.`,
+        `${token} maps to “${entry.value}”. The token will never be reassigned to another value.`,
+      ),
       true,
     );
     if (!ok) return;
 
-    // Rang de l'entree DANS SON GROUPE, filtre courant compris : apres le
-    // rendu, son identifiant n'existe plus, donc `#restoreFocus` ne trouve
-    // rien et le focus retombe sur `<body>`. On retient donc une position et
-    // non une cible, pour la rendre a la ligne qui prend la place.
     const siblings = this.#visibleIn(entry.scope);
     const position = siblings.findIndex((candidate) => candidate.id === entry.id);
     this.#pendingRemoval = position < 0 ? null : { scope: entry.scope, position };
 
     this.#deps.app.removeEntry(entry.id);
-    // L'identifiant disparait : le laisser dans les ensembles ferait grossir
-    // la memoire au fil des suppressions.
     this.#expanded.delete(entry.id);
-    this.#deps.announcer.announce(`${token} supprimé du registre.`);
+    this.#deps.announcer.announce(
+      tr(locale, `${token} supprimé du registre.`, `${token} deleted from registry.`),
+    );
   }
 
   async #enableEncryption(): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const passphrase = await this.#deps.askPassphrase(
-      'Chiffrer les favoris',
-      'La phrase de passe ne quitte jamais cet appareil et n’est stockée nulle part. Si vous la perdez, les favoris chiffrés sont irrécupérables.',
+      tr(locale, 'Chiffrer les favoris', 'Encrypt favorites'),
+      tr(
+        locale,
+        'La phrase de passe ne quitte jamais cet appareil et n’est stockée nulle part. Si vous la perdez, les favoris chiffrés sont irrécupérables.',
+        'The passphrase never leaves this device and is stored nowhere. If lost, encrypted favorites cannot be recovered.',
+      ),
       { confirm: true },
     );
     if (passphrase === null) return;
@@ -777,9 +787,10 @@ export class RegistryPanelView {
   }
 
   async #unlock(): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const passphrase = await this.#deps.askPassphrase(
-      'Déverrouiller le coffre',
-      'Saisissez la phrase de passe des favoris.',
+      tr(locale, 'Déverrouiller le coffre', 'Unlock vault'),
+      tr(locale, 'Saisissez la phrase de passe des favoris.', 'Enter your favorites passphrase.'),
     );
     if (passphrase === null) return;
 
@@ -789,65 +800,79 @@ export class RegistryPanelView {
   }
 
   async #disableEncryption(): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const ok = await this.#deps.confirm(
-      'Repasser les favoris en clair ?',
-      'Les favoris seront réécrits lisibles dans le stockage local de ce navigateur.',
+      tr(locale, 'Repasser les favoris en clair ?', 'Switch favorites back to plaintext?'),
+      tr(
+        locale,
+        'Les favoris seront réécrits lisibles dans le stockage local de ce navigateur.',
+        'Favorites will be rewritten in plaintext in this browser’s local storage.',
+      ),
       true,
     );
     if (!ok) return;
     this.#deps.app.disableEncryption();
-    this.#deps.announcer.announce('Favoris repassés en clair.');
+    this.#deps.announcer.announce(
+      tr(locale, 'Favoris repassés en clair.', 'Favorites switched to plaintext.'),
+    );
   }
 
   async #resetVault(): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const first = await this.#deps.confirm(
-      'Réinitialiser le coffre chiffré ?',
-      'Sans la phrase de passe, les favoris chiffrés sont illisibles. Les réinitialiser les détruit définitivement.',
+      tr(locale, 'Réinitialiser le coffre chiffré ?', 'Reset encrypted vault?'),
+      tr(
+        locale,
+        'Sans la phrase de passe, les favoris chiffrés sont illisibles. Les réinitialiser les détruit définitivement.',
+        'Without the passphrase, encrypted favorites cannot be read. Resetting permanently destroys them.',
+      ),
       true,
     );
     if (!first) return;
     const second = await this.#deps.confirm(
-      'Confirmer la destruction',
-      'Cette action est irréversible. Vos favoris chiffrés seront effacés de ce navigateur.',
+      tr(locale, 'Confirmer la destruction', 'Confirm permanent deletion'),
+      tr(
+        locale,
+        'Cette action est irréversible. Vos favoris chiffrés seront effacés de ce navigateur.',
+        'This action is irreversible. Your encrypted favorites will be erased from this browser.',
+      ),
       true,
     );
     if (!second) return;
 
     this.#deps.app.resetVault();
-    this.#deps.announcer.alert('Coffre réinitialisé. Les favoris chiffrés ont été détruits.');
+    this.#deps.announcer.alert(
+      tr(
+        locale,
+        'Coffre réinitialisé. Les favoris chiffrés ont été détruits.',
+        'Vault reset. Encrypted favorites were deleted.',
+      ),
+    );
   }
 
   async #deleteFavorites(): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const ok = await this.#deps.confirm(
-      'Effacer définitivement les favoris ?',
-      'Toutes les entités récurrentes enregistrées seront supprimées de ce navigateur. Cette action est irréversible.',
+      tr(locale, 'Effacer définitivement les favoris ?', 'Permanently erase favorites?'),
+      tr(
+        locale,
+        'Toutes les entités récurrentes enregistrées seront supprimées de ce navigateur. Cette action est irréversible.',
+        'All saved recurring entities will be removed from this browser. This action cannot be undone.',
+      ),
       true,
     );
     if (!ok) return;
     this.#deps.app.deleteAllFavorites();
-    this.#deps.announcer.alert('Favoris effacés.');
+    this.#deps.announcer.alert(tr(locale, 'Favoris effacés.', 'Favorites erased.'));
   }
 
   // -- Portabilite ---------------------------------------------------------
 
-  /**
-   * Export local : Blob + URL d'objet, aucun reseau. L'URL est revoquee
-   * immediatement apres le clic pour ne pas retenir le contenu en memoire.
-   */
   async #exportFavorites(): Promise<void> {
-    // On attend la fin des chiffrements en cours : sans cela, l'enveloppe en
-    // memoire peut dater d'avant la derniere modification et l'export
-    // exporterait un etat perime. L'instantane est relu APRES l'attente,
-    // pour la meme raison.
+    const locale = this.#deps.app.snapshot().prefs.locale;
     await this.#deps.app.flush();
     const snapshot = this.#deps.app.snapshot();
 
-    // Des qu'un coffre existe, l'export porte l'enveloppe, meme coffre
-    // DEVERROUILLE. L'etat « deverrouille » decrit cette session, pas le
-    // fichier : exporter en clair parce que la phrase de passe vient d'etre
-    // saisie deposerait sur le disque, sans le dire, ce que l'utilisateur a
-    // justement demande de chiffrer. Pour un export en clair, il faut
-    // remettre le coffre en clair -- une action nommee, confirmee.
     const envelope = this.#deps.app.lockedEnvelope();
     const encrypted = snapshot.vault !== 'clear' && envelope !== null;
     const json = encrypted
@@ -863,58 +888,63 @@ export class RegistryPanelView {
     URL.revokeObjectURL(url);
     this.#deps.announcer.announce(
       encrypted
-        ? 'Favoris exportés, toujours chiffrés.'
-        : 'Favoris exportés en clair : le coffre est en mode clair.',
+        ? tr(locale, 'Favoris exportés, toujours chiffrés.', 'Favorites exported (still encrypted).')
+        : tr(
+            locale,
+            'Favoris exportés en clair : le coffre est en mode clair.',
+            'Favorites exported in plaintext: vault is in plaintext mode.',
+          ),
     );
   }
 
-  /**
-   * Demande la phrase de passe d'un export chiffre et en extrait les entrees.
-   * Le dechiffrement lui-meme vit dans `src/core/portability.ts`, ou il est
-   * testable sans DOM.
-   */
   async #decryptImport(vault: VaultEnvelope): Promise<readonly RegistryEntry[] | null> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const passphrase = await this.#deps.askPassphrase(
-      'Import chiffré',
-      "Ce fichier a été exporté chiffré. Saisissez la phrase de passe utilisée à l'export, qui n'est pas forcément celle du coffre de ce poste.",
+      tr(locale, 'Import chiffré', 'Encrypted import'),
+      tr(
+        locale,
+        "Ce fichier a été exporté chiffré. Saisissez la phrase de passe utilisée à l'export, qui n'est pas forcément celle du coffre de ce poste.",
+        'This file was exported encrypted. Enter the export passphrase (which may differ from this device’s vault passphrase).',
+      ),
     );
     if (passphrase === null) return null;
 
     const opened = await openEncryptedExport(vault, passphrase);
     if (!opened.ok) {
-      this.#deps.announcer.alert(`Import refusé : ${opened.reason}`);
+      this.#deps.announcer.alert(
+        tr(locale, `Import refusé : ${opened.reason}`, `Import rejected: ${opened.reason}`),
+      );
       return null;
     }
     return opened.entries;
   }
 
-  /**
-   * Import d'un referentiel : fichier, cle, installation.
-   *
-   * Les echecs sont distingues les uns des autres, et c'est le point
-   * important. « Import refuse » tout court laisse l'usager devant trois
-   * hypotheses -- mauvais fichier, mauvaise cle, fichier abime -- sans
-   * moyen de choisir. Le RSSI qui l'aide au telephone non plus.
-   */
-  /**
-   * Deverrouille l'enveloppe deja au repos.
-   *
-   * Pas de nouvel import : le fichier est la, chiffre, et seule la cle
-   * manque. C'est l'etat FREQUENT -- la cle vit en RAM, donc elle se
-   * ressaisit a chaque onglet -- et obliger a retrouver le fichier a chaque
-   * fois pousserait l'usager a renoncer au referentiel.
-   */
   async #unlockReference(): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const enveloppe = this.#deps.persistence.readReferenceVault();
     if (!isReferenceEnvelope(enveloppe)) {
-      this.#deps.announcer.alert('Aucun référentiel au repos sur ce poste.');
+      this.#deps.announcer.alert(
+        tr(
+          locale,
+          'Aucun référentiel au repos sur ce poste.',
+          'No encrypted reference is stored on this device.',
+        ),
+      );
       return;
     }
     const secret = await this.#deps.askPassphrase(
-      'Déverrouiller le référentiel',
+      tr(locale, 'Déverrouiller le référentiel', 'Unlock reference'),
       enveloppe.mode === 'phrase'
-        ? 'Saisissez la phrase de passe fournie par votre RSSI.'
-        : 'Saisissez la clé fournie par votre RSSI, tirets compris.',
+        ? tr(
+            locale,
+            'Saisissez la phrase de passe fournie par votre RSSI.',
+            'Enter the passphrase provided by your security team.',
+          )
+        : tr(
+            locale,
+            'Saisissez la clé fournie par votre RSSI, tirets compris.',
+            'Enter the key provided by your security team, including dashes.',
+          ),
     );
     if (secret === null) return;
 
@@ -922,18 +952,34 @@ export class RegistryPanelView {
     try {
       clair = await openReference(enveloppe, secret);
     } catch {
-      this.#deps.announcer.alert('Clé incorrecte, ou référentiel altéré.');
+      this.#deps.announcer.alert(
+        tr(
+          locale,
+          'Clé incorrecte, ou référentiel altéré.',
+          'Incorrect key, or altered reference file.',
+        ),
+      );
       return;
     }
     const lu = parseReference(clair, new TextEncoder().encode(clair).byteLength);
     if (!lu.ok) {
-      this.#deps.announcer.alert(`Référentiel refusé — ${lu.reasons.join(' ')}`);
+      this.#deps.announcer.alert(
+        tr(
+          locale,
+          `Référentiel refusé — ${lu.reasons.join(' ')}`,
+          `Reference rejected — ${lu.reasons.join(' ')}`,
+        ),
+      );
       return;
     }
 
     if (isExpired(lu.reference, new Date())) {
       this.#deps.announcer.alert(
-        `Référentiel expiré le ${lu.reference.valideJusquau}. Il est appliqué, mais demandez-en une version à jour.`,
+        tr(
+          locale,
+          `Référentiel expiré le ${lu.reference.valideJusquau}. Il est appliqué, mais demandez-en une version à jour.`,
+          `Reference expired on ${lu.reference.valideJusquau}. It is applied, but please request an updated version.`,
+        ),
       );
     }
 
@@ -941,26 +987,39 @@ export class RegistryPanelView {
     this.#deps.app.markReferenceUnlocked(lu.reference.verrouillerDesactivation);
     await this.#deps.app.flush();
     this.#deps.announcer.announce(
-      `Référentiel déverrouillé : ${String(issue.installed)} règles appliquées.`,
+      tr(
+        locale,
+        `Référentiel déverrouillé : ${String(issue.installed)} règles appliquées.`,
+        `Reference unlocked: ${String(issue.installed)} rules applied.`,
+      ),
     );
   }
 
-  /** Oubli complet, avec confirmation : c'est irreversible sans le fichier. */
   async #forgetReference(): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const ok = await this.#deps.confirm(
-      'Oublier le référentiel ?',
-      'Les règles de votre organisation quitteront ce poste, et le fichier chiffré sera effacé. ' +
-        'Il faudra le réimporter pour les retrouver. Les numéros de balises déjà attribués ' +
-        'restent réservés : un texte anonymisé plus tôt reste lisible.',
+      tr(locale, 'Oublier le référentiel ?', 'Forget organization reference?'),
+      tr(
+        locale,
+        'Les règles de votre organisation quitteront ce poste, et le fichier chiffré sera effacé. Il faudra le réimporter pour les retrouver. Les numéros de balises déjà attribués restent réservés : un texte anonymisé plus tôt reste lisible.',
+        'Organization rules will be removed from this workstation and the encrypted file deleted. You will need to re-import it to restore them. Already assigned token numbers remain reserved.',
+      ),
       true,
     );
     if (!ok) return;
     const retirees = this.#deps.app.forgetReferenceEntirely();
     await this.#deps.app.flush();
-    this.#deps.announcer.announce(`Référentiel oublié : ${String(retirees)} règles retirées.`);
+    this.#deps.announcer.announce(
+      tr(
+        locale,
+        `Référentiel oublié : ${String(retirees)} règles retirées.`,
+        `Reference forgotten: ${String(retirees)} rules removed.`,
+      ),
+    );
   }
 
   async #importReference(): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const file = this.#referenceInput.files?.[0];
     if (file === undefined) return;
     this.#referenceInput.value = '';
@@ -970,22 +1029,34 @@ export class RegistryPanelView {
     try {
       enveloppe = JSON.parse(brut);
     } catch {
-      this.#deps.announcer.alert('Ce fichier n’est pas du JSON.');
+      this.#deps.announcer.alert(tr(locale, 'Ce fichier n’est pas du JSON.', 'This file is not valid JSON.'));
       return;
     }
     if (!isReferenceEnvelope(enveloppe)) {
       this.#deps.announcer.alert(
-        'Ce n’est pas un référentiel chiffré. Un coffre de favoris s’importe avec « Importer ».',
+        tr(
+          locale,
+          'Ce n’est pas un référentiel chiffré. Un coffre de favoris s’importe avec « Importer ».',
+          'This is not an encrypted reference file. Import a favorites vault with “Import” instead.',
+        ),
       );
       return;
     }
 
     const parPhrase = enveloppe.mode === 'phrase';
     const secret = await this.#deps.askPassphrase(
-      'Ouvrir le référentiel',
+      tr(locale, 'Ouvrir le référentiel', 'Open organization reference'),
       parPhrase
-        ? 'Saisissez la phrase de passe fournie par votre RSSI.'
-        : 'Saisissez la clé fournie par votre RSSI, tirets compris.',
+        ? tr(
+            locale,
+            'Saisissez la phrase de passe fournie par votre RSSI.',
+            'Enter the passphrase provided by your security team.',
+          )
+        : tr(
+            locale,
+            'Saisissez la clé fournie par votre RSSI, tirets compris.',
+            'Enter the key provided by your security team, including dashes.',
+          ),
     );
     if (secret === null) return;
 
@@ -993,51 +1064,62 @@ export class RegistryPanelView {
     try {
       clair = await openReference(enveloppe, secret);
     } catch {
-      this.#deps.announcer.alert('Clé incorrecte, ou référentiel altéré.');
+      this.#deps.announcer.alert(
+        tr(
+          locale,
+          'Clé incorrecte, ou référentiel altéré.',
+          'Incorrect key, or altered reference file.',
+        ),
+      );
       return;
     }
 
     const lu = parseReference(clair, new TextEncoder().encode(clair).byteLength);
     if (!lu.ok) {
-      // Toutes les raisons, pas la premiere : un RSSI qui corrige son
-      // fichier une erreur a la fois y passe la journee.
-      this.#deps.announcer.alert(`Référentiel refusé — ${lu.reasons.join(' ')}`);
+      this.#deps.announcer.alert(
+        tr(
+          locale,
+          `Référentiel refusé — ${lu.reasons.join(' ')}`,
+          `Reference rejected — ${lu.reasons.join(' ')}`,
+        ),
+      );
       return;
     }
 
     if (isExpired(lu.reference, new Date())) {
-      /*
-       * Peremption : on AVERTIT, on n'interdit pas. Un referentiel expire
-       * reste meilleur que pas de referentiel du tout, et bloquer pousserait
-       * l'usager a copier son texte ailleurs -- exactement ce qu'on veut
-       * eviter. La meme logique que la friction du referentiel verrouille.
-       */
       this.#deps.announcer.alert(
-        `Référentiel expiré le ${lu.reference.valideJusquau}. Il est appliqué, mais demandez-en une version à jour.`,
+        tr(
+          locale,
+          `Référentiel expiré le ${lu.reference.valideJusquau}. Il est appliqué, mais demandez-en une version à jour.`,
+          `Reference expired on ${lu.reference.valideJusquau}. It is applied, but please request an updated version.`,
+        ),
       );
     }
 
     const issue = installReference(this.#deps.app.registry, this.#deps.persistence, lu.reference);
-    // L'enveloppe CHIFFREE est conservee, jamais le clair : au prochain
-    // onglet, l'usager ne ressaisit que la cle au lieu de rouvrir son
-    // fichier. Specification § 5.
     this.#deps.persistence.writeReferenceVault(enveloppe);
     this.#deps.app.markReferenceUnlocked(lu.reference.verrouillerDesactivation);
     await this.#deps.app.flush();
     this.#deps.announcer.announce(
-      `Référentiel de ${lu.reference.organisation} appliqué : ${String(issue.installed)} règles, ` +
-        `dont ${String(issue.reused)} qui gardent leur balise.`,
+      tr(
+        locale,
+        `Référentiel de ${lu.reference.organisation} appliqué : ${String(issue.installed)} règles, dont ${String(issue.reused)} qui gardent leur balise.`,
+        `${lu.reference.organisation} reference applied: ${String(issue.installed)} rules (${String(issue.reused)} keeping their previous token).`,
+      ),
     );
   }
 
   async #importFile(): Promise<void> {
+    const locale = this.#deps.app.snapshot().prefs.locale;
     const file = this.#fileInput.files?.[0];
     if (file === undefined) return;
     this.#fileInput.value = '';
 
     const parsed = parseFavoritesExport(await file.text());
     if (parsed.kind === 'invalid') {
-      this.#deps.announcer.alert(`Import refusé : ${parsed.reason}`);
+      this.#deps.announcer.alert(
+        tr(locale, `Import refusé : ${parsed.reason}`, `Import rejected: ${parsed.reason}`),
+      );
       return;
     }
     const entries =
@@ -1045,13 +1127,14 @@ export class RegistryPanelView {
     if (entries === null) return;
 
     const report = importFavorites(this.#deps.app.registry, entries);
-    // L'import ecrit directement dans le registre : il faut declencher la
-    // persistance et le rendu, que les methodes du controleur font d'ordinaire.
     this.#deps.app.commitExternalRegistryChange();
     await this.#deps.app.flush();
     this.#deps.announcer.announce(
-      `Import terminé : ${String(report.added)} ajoutés, ${String(report.merged)} fusionnés, ` +
-        `${String(report.reindexed)} réindexés, ${String(report.rejected)} rejetés.`,
+      tr(
+        locale,
+        `Import terminé : ${String(report.added)} ajoutés, ${String(report.merged)} fusionnés, ${String(report.reindexed)} réindexés, ${String(report.rejected)} rejetés.`,
+        `Import complete: ${String(report.added)} added, ${String(report.merged)} merged, ${String(report.reindexed)} reindexed, ${String(report.rejected)} rejected.`,
+      ),
     );
   }
 }

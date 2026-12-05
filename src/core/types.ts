@@ -3,10 +3,13 @@
  * ce fichier est la reference partagee par `src/core/`, `src/ocr/` et `src/ui/`.
  */
 
+/** Langue d'interface prise en charge. */
+export type Locale = 'fr' | 'en';
+
 /** Categorie de balise, normalisee en MAJUSCULES_ASCII. */
 export type Category = string;
 
-/** Categories proposees par defaut dans l'interface. */
+/** Categories proposees par defaut dans l'interface (francais). */
 export const DEFAULT_CATEGORIES: readonly Category[] = [
   // En tete parce que c'est le cas le plus frequent : on balise « Clotilde
   // Vanneste » d'un bloc, pas un prenom et un nom separes. Sans elle, une
@@ -28,6 +31,37 @@ export const DEFAULT_CATEGORIES: readonly Category[] = [
   'REF',
   'AUTRE',
 ] as const;
+
+/**
+ * Categories universelles en anglais (Option B).
+ *
+ * Les identifiants nationaux francais (SIRET, SIREN, NIR) sont volontairement
+ * exclus en mode anglais : les detecteurs correspondants y sont debrayes.
+ */
+export const DEFAULT_CATEGORIES_EN: readonly Category[] = [
+  'PERSON',
+  'FIRST_NAME',
+  'LAST_NAME',
+  'COMPANY',
+  'ADDRESS',
+  'PHONE',
+  'EMAIL',
+  'IBAN',
+  'IPV4',
+  'URL',
+  'REF',
+  'OTHER',
+] as const;
+
+/** Categories par defaut pour une langue donnee. */
+export function defaultCategoriesForLocale(locale: Locale): readonly Category[] {
+  return locale === 'en' ? DEFAULT_CATEGORIES_EN : DEFAULT_CATEGORIES;
+}
+
+/** Categorie de repli lors d'un ajout rapide sans choix explicite. */
+export function defaultFallbackCategory(locale: Locale): Category {
+  return locale === 'en' ? 'OTHER' : 'AUTRE';
+}
 
 /**
  * Niveau de persistance d'une entree. Trois couches depuis le referentiel.

@@ -15,7 +15,12 @@
  * `confidence: 'medium'`, les autres en `'high'`.
  */
 
-import { DEFAULT_CATEGORIES, type Category } from './types.ts';
+import {
+  DEFAULT_CATEGORIES,
+  defaultCategoriesForLocale,
+  type Category,
+  type Locale,
+} from './types.ts';
 import { normalizeSpacesPreservingLength } from './text-utils.ts';
 
 /**
@@ -40,6 +45,13 @@ export const DETECTOR_KINDS = [
 
 export type DetectorKind = (typeof DETECTOR_KINDS)[number];
 
+/** Detecteurs nationaux francais, debrayes lorsque l'interface est en anglais. */
+export const FR_ONLY_DETECTOR_KINDS: ReadonlySet<DetectorKind> = new Set<DetectorKind>([
+  'SIRET',
+  'SIREN',
+  'NIR',
+]);
+
 export interface Suggestion {
   readonly kind: DetectorKind;
   /** Borne de debut, incluse, dans le texte analyse. */
@@ -54,7 +66,7 @@ export interface Suggestion {
   readonly confidence: 'high' | 'medium';
 }
 
-/** Categorie de balise proposee par defaut pour chaque type detecte. */
+/** Categorie de balise proposee par defaut pour chaque type detecte (FR). */
 const CATEGORY_BY_KIND: Readonly<Record<DetectorKind, Category>> = {
   EMAIL: 'EMAIL',
   TELEPHONE: 'TELEPHONE',
@@ -65,6 +77,25 @@ const CATEGORY_BY_KIND: Readonly<Record<DetectorKind, Category>> = {
   IPV4: 'IPV4',
   URL: 'URL',
 };
+
+/** Categorie de balise proposee pour un type detecte selon la langue (Option B). */
+export function categoryForDetectorKind(kind: DetectorKind, locale: Locale = 'fr'): Category {
+  if (locale === 'en' && kind === 'TELEPHONE') return 'PHONE';
+  return CATEGORY_BY_KIND[kind];
+}
+
+/** Libelle affiche pour un type de detecteur selon la langue. */
+export function detectorKindLabel(kind: DetectorKind, locale: Locale = 'fr'): string {
+  return categoryForDetectorKind(kind, locale);
+}
+
+/** Types de detecteurs actifs pour une langue donnee. */
+export function detectorKindsForLocale(locale: Locale = 'fr'): readonly DetectorKind[] {
+  if (locale === 'en') {
+    return DETECTOR_KINDS.filter((kind) => !FR_ONLY_DETECTOR_KINDS.has(kind));
+  }
+  return DETECTOR_KINDS;
+}
 
 /**
  * Categories qu'AUCUN detecteur ne produit : elles se balisent a la main.
@@ -98,6 +129,14 @@ const CATEGORY_BY_KIND: Readonly<Record<DetectorKind, Category>> = {
 export const UNDETECTED_CATEGORIES: readonly Category[] = DEFAULT_CATEGORIES.filter(
   (category) => !Object.values(CATEGORY_BY_KIND).includes(category),
 );
+
+/** Complement calcule des categories non couvertes pour une langue donnee. */
+export function undetectedCategoriesForLocale(locale: Locale = 'fr'): readonly Category[] {
+  const covered = new Set(
+    detectorKindsForLocale(locale).map((kind) => categoryForDetectorKind(kind, locale)),
+  );
+  return defaultCategoriesForLocale(locale).filter((category) => !covered.has(category));
+}
 
 /**
  * Ordre d'arbitrage a longueur egale : IBAN > NIR > SIRET > SIREN >
@@ -143,6 +182,14 @@ export const CHECKED_DETECTOR_KINDS: readonly DetectorKind[] = DETECTOR_KINDS.fi
 export const UNCHECKED_DETECTOR_KINDS: readonly DetectorKind[] = DETECTOR_KINDS.filter(
   (kind) => !ARITHMETICALLY_CHECKED.has(kind),
 );
+
+export function checkedDetectorKindsForLocale(locale: Locale = 'fr'): readonly DetectorKind[] {
+  return detectorKindsForLocale(locale).filter((kind) => ARITHMETICALLY_CHECKED.has(kind));
+}
+
+export function uncheckedDetectorKindsForLocale(locale: Locale = 'fr'): readonly DetectorKind[] {
+  return detectorKindsForLocale(locale).filter((kind) => !ARITHMETICALLY_CHECKED.has(kind));
+}
 
 // ---------------------------------------------------------------------------
 // Controles arithmetiques
@@ -572,8 +619,14 @@ function resolveOverlaps(matches: readonly RawMatch[]): RawMatch[] {
   return kept;
 }
 
+export interface DetectOptions {
+  /** Langue d'analyse : en anglais, les identifiants nationaux FR (SIRET, SIREN, NIR) sont debrayes. */
+  readonly locale?: Locale;
+}
+
 /** Detecte tous les candidats, tries par `start`, sans chevauchement. */
-export function detectAll(text: string): Suggestion[] {
+export function detectAll(text: string, options: DetectOptions = {}): Suggestion[] {
+  const locale: Locale = options.locale ?? 'fr';
   // Les espaces exotiques sont ramenes a l'espace simple SANS changer la
   // longueur : les offsets rendus sont donc ceux du texte d'origine, et
   // `value` est toujours tranche dans `text`, insecables compris.
@@ -581,9 +634,17 @@ export function detectAll(text: string): Suggestion[] {
 
   const raw: RawMatch[] = [
     ...collect(probe, IBAN_RE, 'IBAN', (m) => (ibanCheck(m) ? m.length : null)),
-    ...collect(probe, NIR_RE, 'NIR', (m) => (nirCheck(m) ? m.length : null)),
-    ...collect(probe, SIRET_RE, 'SIRET', (m) => (siretCheck(stripSpaces(m)) ? m.length : null)),
-    ...collect(probe, SIREN_RE, 'SIREN', (m) => (sirenCheck(stripSpaces(m)) ? m.length : null)),
+    ...(locale === 'fr'
+      ? [
+          ...collect(probe, NIR_RE, 'NIR', (m) => (nirCheck(m) ? m.length : null)),
+          ...collect(probe, SIRET_RE, 'SIRET', (m) =>
+            siretCheck(stripSpaces(m)) ? m.length : null,
+          ),
+          ...collect(probe, SIREN_RE, 'SIREN', (m) =>
+            sirenCheck(stripSpaces(m)) ? m.length : null,
+          ),
+        ]
+      : []),
     ...collect(probe, PHONE_RE, 'TELEPHONE', KEEP_WHOLE),
     ...collect(probe, EMAIL_RE, 'EMAIL', KEEP_WHOLE),
     ...collect(probe, IPV4_RE, 'IPV4', KEEP_WHOLE),
@@ -598,7 +659,7 @@ export function detectAll(text: string): Suggestion[] {
     start: match.start,
     end: match.end,
     value: text.slice(match.start, match.end),
-    category: CATEGORY_BY_KIND[match.kind],
+    category: categoryForDetectorKind(match.kind, locale),
     confidence: ARITHMETICALLY_CHECKED.has(match.kind) ? 'high' : 'medium',
   }));
 }

@@ -7,6 +7,8 @@
  * reellement dans le presse-papiers.
  */
 
+import type { Locale } from './types.ts';
+
 /**
  * Consigne prefixee au payload quand l'utilisateur coche l'option.
  *
@@ -17,9 +19,18 @@
 export const AI_INSTRUCTION =
   'Conserve strictement les balises entre crochets [TYPE_N] sans les modifier, les traduire ni les échapper.';
 
+export const AI_INSTRUCTION_EN =
+  'Strictly preserve all bracketed placeholders [TYPE_N] without modifying, translating, or escaping them.';
+
+export function aiInstructionForLocale(locale: Locale = 'fr'): string {
+  return locale === 'en' ? AI_INSTRUCTION_EN : AI_INSTRUCTION;
+}
+
 export interface ClipboardPayloadOptions {
   /** Prefixer la consigne de preservation des balises. */
   readonly withInstruction: boolean;
+  /** Langue de la consigne prefixee (par defaut `'fr'`). */
+  readonly locale?: Locale;
 }
 
 /**
@@ -33,8 +44,9 @@ export function buildClipboardPayload(
   options: ClipboardPayloadOptions,
 ): string {
   if (!options.withInstruction) return anonymizedText;
-  if (anonymizedText === '') return AI_INSTRUCTION;
-  return `${AI_INSTRUCTION}\n\n${anonymizedText}`;
+  const instruction = aiInstructionForLocale(options.locale ?? 'fr');
+  if (anonymizedText === '') return instruction;
+  return `${instruction}\n\n${anonymizedText}`;
 }
 
 /** Resultat d'une tentative de copie, pour l'annonce `aria-live`. */
@@ -50,18 +62,30 @@ export type CopyOutcome =
  * l'application, toutes doivent etre annoncees a l'utilisateur plutot
  * qu'avalees.
  */
-export async function copyToClipboard(text: string): Promise<CopyOutcome> {
+export async function copyToClipboard(text: string, locale: Locale = 'fr'): Promise<CopyOutcome> {
   // Le type DOM declare `navigator.clipboard` comme toujours present ; il ne
   // l'est pas hors contexte securise. On interroge donc l'objet, pas le type.
   if (typeof navigator === 'undefined' || !('clipboard' in navigator)) {
-    return { ok: false, reason: "L'API Presse-papiers n'est pas disponible dans ce navigateur." };
+    return {
+      ok: false,
+      reason:
+        locale === 'en'
+          ? 'The Clipboard API is not available in this browser.'
+          : "L'API Presse-papiers n'est pas disponible dans ce navigateur.",
+    };
   }
   try {
     await navigator.clipboard.writeText(text);
     return { ok: true, characters: text.length };
   } catch (error: unknown) {
     const detail = error instanceof Error ? error.message : String(error);
-    return { ok: false, reason: `Copie refusée par le navigateur : ${detail}` };
+    return {
+      ok: false,
+      reason:
+        locale === 'en'
+          ? `Copy denied by the browser: ${detail}`
+          : `Copie refusée par le navigateur : ${detail}`,
+    };
   }
 }
 
@@ -72,8 +96,8 @@ export async function copyToClipboard(text: string): Promise<CopyOutcome> {
  * caractere espace, qui atteint le meme but : la valeur sensible n'est plus
  * la.
  */
-export async function overwriteClipboard(): Promise<CopyOutcome> {
-  const first = await copyToClipboard('');
+export async function overwriteClipboard(locale: Locale = 'fr'): Promise<CopyOutcome> {
+  const first = await copyToClipboard('', locale);
   if (first.ok) return first;
-  return copyToClipboard(' ');
+  return copyToClipboard(' ', locale);
 }

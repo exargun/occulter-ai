@@ -7,10 +7,12 @@
 
 import type { AppController, AppSnapshot } from '../app-controller.ts';
 import type { Announcer } from '../a11y.ts';
+import type { Locale } from '../../core/types.ts';
 import { copyToClipboard } from '../../core/clipboard-payload.ts';
 import { storageLifetime } from '../../config/legal.ts';
 import { STORAGE_KEYS } from '../../core/storage.ts';
 import { button, el, labelledField, replaceChildren } from '../dom.ts';
+import { tr } from '../i18n.ts';
 import { renderAnnotatedRestored, renderRaw, restoreCounters } from '../preview.ts';
 
 export interface ZoneRestoreDeps {
@@ -27,63 +29,40 @@ export type OrphanResolution =
   | { readonly kind: 'remove' }
   | { readonly kind: 'cancel-override' };
 
-/**
- * Pourquoi des balises ne sont pas reconnues, selon l'etat reel du registre.
- *
- * ## Les trois cas, et pourquoi il en faut trois
- *
- * La premiere version n'en distinguait qu'un : « absentes du registre, ou
- * issues d'une entree desactivee ». Mesure du 28 novembre 2026, onglet neuf
- * et registre vide : les deux causes proposees sont inapplicables -- aucune
- * entree desactivee a aller chercher, et « associer a une entree existante »
- * n'a rien a proposer.
- *
- * La deuxieme version distinguait le registre vide, et disait les valeurs
- * « plus recuperables ». C'etait faux dans le cas qui compte le plus :
- * **un coffre verrouille vide aussi le registre** -- `lockVault()` appelle
- * `removeScope('favorite')`, et un onglet neuf trouvant un coffre chiffre
- * demarre verrouille. Les valeurs sont alors a une phrase de passe, pas
- * perdues. Pire, cette version conseillait « Tout mettre en favori », donc
- * elle envoyait l'utilisateur droit dans le cas ou elle lui mentirait.
- *
- * D'ou un diagnostic qui lit `snapshot.vault` avant de conclure.
- *
- * La duree de vie n'est pas recopiee ici : c'est la meme phrase que le
- * panneau Registre et que la table des finalites, et c'etait deja le defaut
- * qu'on vient de corriger a deux endroits. Invariant 9.
- */
 function diagnosticDesOrphelines(snapshot: AppSnapshot): string {
+  const locale = snapshot.prefs.locale;
   if (snapshot.vault === 'locked' && snapshot.reference === 'locked') {
-    return (
-      'le coffre Favoris et le référentiel RSSI sont verrouillés, donc leurs entrées ne sont pas '
-      + 'dans le registre. Déverrouillez-les : les valeurs reviendront et les balises se résoudront '
-      + 'd’elles-mêmes.'
+    return tr(
+      locale,
+      'le coffre Favoris et le référentiel RSSI sont verrouillés, donc leurs entrées ne sont pas dans le registre. Déverrouillez-les : les valeurs reviendront et les balises se résoudront d’elles-mêmes.',
+      'both the Favorites vault and the CISO reference are locked, so their entries are not loaded. Unlock them and matching tokens will resolve automatically.',
     );
   }
   if (snapshot.vault === 'locked') {
-    return (
-      'le coffre Favoris est verrouillé, donc ses entrées ne sont pas dans le registre. '
-      + 'Déverrouillez-le : si vous aviez mis ces valeurs en favori, elles reviendront et '
-      + 'les balises se résoudront d’elles-mêmes.'
+    return tr(
+      locale,
+      'le coffre Favoris est verrouillé, donc ses entrées ne sont pas dans le registre. Déverrouillez-le : si vous aviez mis ces valeurs en favori, elles reviendront et les balises se résoudront d’elles-mêmes.',
+      'the Favorites vault is locked, so its entries are not loaded. Unlock it to restore any favorited values.',
     );
   }
   if (snapshot.reference === 'locked') {
-    return (
-      'le référentiel RSSI est verrouillé, donc ses règles ne sont pas dans le registre. '
-      + 'Déverrouillez-le : si ces balises en provenaient, elles se résoudront d’elles-mêmes.'
+    return tr(
+      locale,
+      'le référentiel RSSI est verrouillé, donc ses règles ne sont pas dans le registre. Déverrouillez-le : si ces balises en provenaient, elles se résoudront d’elles-mêmes.',
+      'the CISO reference is locked, so its rules are not loaded. Unlock it to resolve tokens coming from it.',
     );
   }
   if (snapshot.entries.length === 0) {
-    return (
-      'le registre est vide. Si vous aviez balisé ce texte dans un autre onglet, les balises '
-      + `temporaires sont perdues — « ${storageLifetime(STORAGE_KEYS.session)} » `
-      + 'Les valeurs d’origine ne sont plus récupérables ici. Pour un prochain aller-retour, '
-      + '« Tout mettre en favori » les conserve : les favoris, eux, survivent à l’onglet.'
+    return tr(
+      locale,
+      `le registre est vide. Si vous aviez balisé ce texte dans un autre onglet, les balises temporaires sont perdues — « ${storageLifetime(STORAGE_KEYS.session, locale)} » Les valeurs d’origine ne sont plus récupérables ici. Pour un prochain aller-retour, « Tout mettre en favori » les conserve : les favoris, eux, survivent à l’onglet.`,
+      `the registry is empty. If you tagged this text in another tab, temporary tokens were cleared — “${storageLifetime(STORAGE_KEYS.session, locale)}” Original values can no longer be recovered here. Next time, use “Save all as favorites” so entries survive closing the tab.`,
     );
   }
-  return (
-    'absentes du registre, ou issues d’une entrée désactivée. Choisissez quoi en faire, '
-    + 'ou laissez-les telles quelles.'
+  return tr(
+    locale,
+    'absentes du registre, ou issues d’une entrée désactivée. Choisissez quoi en faire, ou laissez-les telles quelles.',
+    'missing from the registry or coming from a disabled entry. Choose how to resolve them, or leave them as-is.',
   );
 }
 
@@ -93,6 +72,15 @@ export class ZoneRestoreView {
   readonly #announcer: Announcer;
   readonly #resolveOrphan: ZoneRestoreDeps['resolveOrphan'];
 
+  readonly #title = el('h2', {
+    class: 'zone__title',
+    text: '2. Réponse de l’IA',
+    attrs: { id: 'zone2-title' },
+  });
+  readonly #modeGroup = el('div', {
+    class: 'masthead__tools',
+    attrs: { role: 'group', 'aria-label': "Mode d'aperçu" },
+  });
   readonly #textarea = el('textarea', {
     class: 'textarea',
     attrs: { spellcheck: 'false', rows: 14 },
@@ -102,6 +90,9 @@ export class ZoneRestoreView {
   readonly #previewPane = el('div', { class: 'preview' });
   readonly #body = el('div', { class: 'zone__body' });
   readonly #orphanNote = el('p', { class: 'note note--warning' });
+  #inputLabel: HTMLElement | null = null;
+  #inputHint: HTMLElement | null = null;
+  #locale: Locale = 'fr';
 
   readonly #previewToggle: HTMLButtonElement;
   readonly #modeAnnotated: HTMLButtonElement;
@@ -149,7 +140,9 @@ export class ZoneRestoreView {
       onClick: () => {
         this.#app.clearLlmText();
         this.#textarea.value = '';
-        this.#announcer.announce('Zone de réponse vidée.');
+        this.#announcer.announce(
+          tr(this.#locale, 'Zone de réponse vidée.', 'AI reply field cleared.'),
+        );
         this.#textarea.focus();
       },
     });
@@ -161,36 +154,29 @@ export class ZoneRestoreView {
   }
 
   #build(): HTMLElement {
+    this.#modeGroup.append(this.#modeAnnotated, this.#modeRaw);
     const head = el(
       'div',
       { class: 'zone__head' },
-      el('h2', {
-        class: 'zone__title',
-        text: '2. Réponse de l’IA',
-        attrs: { id: 'zone2-title' },
-      }),
+      this.#title,
       this.#counters,
       this.#previewToggle,
-      el(
-        'div',
-        { class: 'masthead__tools', attrs: { role: 'group', 'aria-label': "Mode d'aperçu" } },
-        this.#modeAnnotated,
-        this.#modeRaw,
-      ),
+      this.#modeGroup,
       this.#copyButton,
       this.#clearButton,
     );
 
-    this.#previewPane.append(this.#previewBody);
-    this.#body.append(
-      labelledField(
-        'llm-input',
-        'Réponse générée par l’IA',
-        this.#textarea,
-        'Les balises sont reconnues même en minuscules, espacées ou échappées.',
-      ),
-      this.#previewPane,
+    const field = labelledField(
+      'llm-input',
+      'Réponse générée par l’IA',
+      this.#textarea,
+      'Les balises sont reconnues même en minuscules, espacées ou échappées.',
     );
+    this.#inputLabel = field.querySelector('label');
+    this.#inputHint = field.querySelector('.field__hint');
+
+    this.#previewPane.append(this.#previewBody);
+    this.#body.append(field, this.#previewPane);
 
     this.#orphanNote.hidden = true;
 
@@ -203,20 +189,51 @@ export class ZoneRestoreView {
     );
   }
 
+  #applyLocale(locale: Locale): void {
+    if (this.#locale === locale) return;
+    this.#locale = locale;
+    this.#title.textContent = tr(locale, '2. Réponse de l’IA', '2. AI reply');
+    this.#previewToggle.textContent = tr(locale, 'Aperçu', 'Preview');
+    this.#modeGroup.setAttribute('aria-label', tr(locale, "Mode d'aperçu", 'Preview mode'));
+    this.#modeAnnotated.textContent = tr(locale, 'Annoté', 'Annotated');
+    this.#modeRaw.textContent = tr(locale, 'Brut', 'Raw');
+    this.#copyButton.textContent = tr(locale, 'Copier le texte restauré', 'Copy restored text');
+    this.#clearButton.textContent = tr(locale, 'Vider le texte', 'Clear text');
+    if (this.#inputLabel !== null) {
+      this.#inputLabel.textContent = tr(locale, 'Réponse générée par l’IA', 'AI-generated reply');
+    }
+    if (this.#inputHint !== null) {
+      this.#inputHint.textContent = tr(
+        locale,
+        'Les balises sont reconnues même en minuscules, espacées ou échappées.',
+        'Tokens are matched even if lowercased, spaced, or Markdown-escaped.',
+      );
+    }
+  }
+
   async #copy(): Promise<void> {
-    const outcome = await copyToClipboard(this.#app.snapshot().reidentified.text);
+    const locale = this.#app.snapshot().prefs.locale;
+    const outcome = await copyToClipboard(this.#app.snapshot().reidentified.text, locale);
     if (outcome.ok) {
-      this.#announcer.announce(`Texte restauré copié : ${String(outcome.characters)} caractères.`);
+      this.#announcer.announce(
+        tr(
+          locale,
+          `Texte restauré copié : ${String(outcome.characters)} caractères.`,
+          `Restored text copied: ${String(outcome.characters)} characters.`,
+        ),
+      );
     } else {
       this.#announcer.alert(outcome.reason);
     }
   }
 
   update(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
+    this.#applyLocale(locale);
     if (this.#textarea.value !== snapshot.llmText) this.#textarea.value = snapshot.llmText;
 
     const result = snapshot.reidentified;
-    this.#counters.textContent = restoreCounters(result);
+    this.#counters.textContent = restoreCounters(result, locale);
 
     const empty = snapshot.llmText === '';
     this.#copyButton.disabled = empty;
@@ -229,21 +246,13 @@ export class ZoneRestoreView {
     this.#modeAnnotated.setAttribute('aria-pressed', String(previewMode === 'annotated'));
     this.#modeRaw.setAttribute('aria-pressed', String(previewMode === 'raw'));
 
-    // Liste concise des balises orphelines : l'utilisateur doit pouvoir
-    // reperer qu'un [PRENOM_9] invente par le modele n'a rien restitue.
     this.#renderOrphanNote(snapshot);
 
     if (previewOn) this.#renderPreview(snapshot);
   }
 
-  /**
-   * Bandeau des balises non reconnues.
-   *
-   * Chaque jeton y est un vrai bouton, comme dans l'aperçu : c'est souvent
-   * par là qu'on les traite, et un bandeau en lecture seule obligerait à
-   * aller les chercher une par une dans le texte.
-   */
   #renderOrphanNote(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
     const result = snapshot.reidentified;
     const overrides = [...snapshot.orphanOverrides.keys()];
     const hasContent = result.unknownTokens.length > 0 || overrides.length > 0;
@@ -253,88 +262,114 @@ export class ZoneRestoreView {
     const children: (Node | string)[] = [];
 
     if (result.unknownTokens.length > 0) {
-      children.push(el('strong', { text: 'Balises non reconnues : ' }));
+      children.push(
+        el('strong', { text: tr(locale, 'Balises non reconnues : ', 'Unrecognized tokens: ') }),
+      );
       for (const token of result.unknownTokens) {
         const trigger = button(token, {
           class: 'btn btn--small btn--danger mono',
-          label: `Corriger la balise non reconnue ${token}`,
+          label: tr(
+            locale,
+            `Corriger la balise non reconnue ${token}`,
+            `Fix unrecognized token ${token}`,
+          ),
           onClick: () => {
             void this.#correctOrphan(token);
           },
         });
         children.push(trigger, ' ');
       }
-      /*
-       * Le diagnostic nommait deux causes et manquait la troisieme, qui est
-       * la plus probable quand le registre est VIDE : la session a ete
-       * perdue. Le registre temporaire vit dans `sessionStorage`, donc il
-       * meurt avec l'onglet -- mesure du 28 novembre 2026, navigateur jamais
-       * ferme, cle ecrite puis onglet referme : la cle est absente d'un
-       * onglet neuf.
-       *
-       * Dans ce cas les deux causes affichees envoyaient l'utilisateur
-       * chercher une entree desactivee qui n'existe pas, et « associer a une
-       * entree existante » ne peut rien proposer. Pire, le conseil utile
-       * arrive trop tard : les valeurs d'origine ne sont plus nulle part.
-       * On dit donc ce qui s'est passe, et ce qui l'eviterait la prochaine
-       * fois -- les favoris survivent a l'onglet, eux.
-       */
       children.push(el('span', { text: `— ${diagnosticDesOrphelines(snapshot)}` }));
     }
 
     if (overrides.length > 0) {
       children.push(el('br', {}));
-      children.push(el('strong', { text: 'Corrigées manuellement : ' }));
+      children.push(
+        el('strong', { text: tr(locale, 'Corrigées manuellement : ', 'Manually fixed: ') }),
+      );
       for (const token of overrides) {
         children.push(
           button(token, {
             class: 'btn btn--small mono',
-            label: `Revenir sur la correction de ${token}`,
+            label: tr(
+              locale,
+              `Revenir sur la correction de ${token}`,
+              `Undo manual fix for ${token}`,
+            ),
             onClick: () => {
               this.#app.clearOrphanOverride(token);
-              this.#announcer.announce(`Correction de ${token} annulée.`);
+              this.#announcer.announce(
+                tr(locale, `Correction de ${token} annulée.`, `Fix for ${token} undone.`),
+              );
             },
           }),
           ' ',
         );
       }
-      children.push(el('span', { text: '— cliquez pour revenir en arrière.' }));
+      children.push(
+        el('span', {
+          text: tr(locale, '— cliquez pour revenir en arrière.', '— click to undo.'),
+        }),
+      );
     }
 
     replaceChildren(this.#orphanNote, ...children);
   }
 
-  /** Demande à l'utilisateur quoi faire d'une balise non reconnue. */
   async #correctOrphan(token: string): Promise<void> {
+    const locale = this.#app.snapshot().prefs.locale;
     const choice = await this.#resolveOrphan(token);
     if (choice === null) return;
 
     switch (choice.kind) {
       case 'entry':
         this.#app.setOrphanOverride(token, { kind: 'entry', entryId: choice.entryId });
-        this.#announcer.announce(`${token} associée à une balise du registre.`);
+        this.#announcer.announce(
+          tr(
+            locale,
+            `${token} associée à une balise du registre.`,
+            `${token} mapped to a registry entry.`,
+          ),
+        );
         break;
       case 'text':
         this.#app.setOrphanOverride(token, { kind: 'text', value: choice.value });
-        this.#announcer.announce(`${token} remplacée par le texte saisi.`);
+        this.#announcer.announce(
+          tr(
+            locale,
+            `${token} remplacée par le texte saisi.`,
+            `${token} replaced with custom text.`,
+          ),
+        );
         break;
       case 'remove':
         this.#app.setOrphanOverride(token, { kind: 'remove' });
-        this.#announcer.announce(`${token} retirée du texte restauré.`);
+        this.#announcer.announce(
+          tr(
+            locale,
+            `${token} retirée du texte restauré.`,
+            `${token} removed from restored text.`,
+          ),
+        );
         break;
       case 'cancel-override':
         this.#app.clearOrphanOverride(token);
-        this.#announcer.announce(`Correction de ${token} annulée.`);
+        this.#announcer.announce(
+          tr(locale, `Correction de ${token} annulée.`, `Fix for ${token} undone.`),
+        );
         break;
     }
   }
 
   #renderPreview(snapshot: AppSnapshot): void {
+    const locale = snapshot.prefs.locale;
     const raw = snapshot.prefs.previewMode === 'raw';
     this.#previewBody.className = `preview__content${raw ? ' preview__content--raw' : ''}`;
     this.#previewBody.setAttribute(
       'aria-label',
-      raw ? 'Aperçu brut du texte restauré' : 'Aperçu annoté du texte restauré',
+      raw
+        ? tr(locale, 'Aperçu brut du texte restauré', 'Raw preview of restored text')
+        : tr(locale, 'Aperçu annoté du texte restauré', 'Annotated preview of restored text'),
     );
 
     if (snapshot.llmText === '') {
@@ -342,7 +377,11 @@ export class ZoneRestoreView {
         this.#previewBody,
         el('span', {
           class: 'preview__empty',
-          text: 'Collez ici la réponse du modèle pour retrouver vos valeurs.',
+          text: tr(
+            locale,
+            'Collez ici la réponse du modèle pour retrouver vos valeurs.',
+            'Paste the AI reply here to restore your original values.',
+          ),
         }),
       );
       return;
@@ -351,9 +390,13 @@ export class ZoneRestoreView {
       this.#previewBody,
       raw
         ? renderRaw(snapshot.reidentified.text)
-        : renderAnnotatedRestored(snapshot.reidentified, (token) => {
-            void this.#correctOrphan(token);
-          }),
+        : renderAnnotatedRestored(
+            snapshot.reidentified,
+            (token) => {
+              void this.#correctOrphan(token);
+            },
+            locale,
+          ),
     );
   }
 }

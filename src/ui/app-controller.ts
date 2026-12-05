@@ -8,7 +8,7 @@
  * serialisation des sauvegardes chiffrees.
  */
 
-import type { NewEntryInput, RegistryEntry } from '../core/types.ts';
+import type { Locale, NewEntryInput, RegistryEntry } from '../core/types.ts';
 import { Registry, type CounterFloor } from '../core/registry.ts';
 import { anonymizeText } from '../core/anonymizer.ts';
 import {
@@ -73,7 +73,7 @@ export interface AppControllerOptions {
   readonly newId?: () => string;
   readonly now?: () => number;
   /** Injection pour les tests ; par defaut les heuristiques locales. */
-  readonly detect?: (text: string) => Suggestion[];
+  readonly detect?: (text: string, locale?: Locale) => Suggestion[];
   /**
    * Iterations PBKDF2. Reduit uniquement dans les tests : 250 000 iterations
    * par cas rendraient la suite inexploitable.
@@ -90,7 +90,7 @@ export class AppController {
   readonly #persistence: Persistence;
   readonly #registry: Registry;
   readonly #listeners = new Set<Listener>();
-  readonly #detect: (text: string) => Suggestion[];
+  readonly #detect: (text: string, locale?: Locale) => Suggestion[];
   readonly #iterations: number | undefined;
 
   #sourceText = '';
@@ -138,7 +138,7 @@ export class AppController {
 
   constructor(options: AppControllerOptions) {
     this.#persistence = options.persistence;
-    this.#detect = options.detect ?? detectAll;
+    this.#detect = options.detect ?? ((text, locale) => detectAll(text, { locale: locale ?? 'fr' }));
     this.#iterations = options.pbkdf2Iterations;
 
     const registryOptions: {
@@ -210,6 +210,7 @@ export class AppController {
       anonymized,
       payload: buildClipboardPayload(anonymized.text, {
         withInstruction: this.#prefs.aiInstruction,
+        locale: this.#prefs.locale,
       }),
       reidentified: reidentifyText(this.#llmText, entries, this.#orphanOverrides),
       orphanOverrides: this.#orphanOverrides,
@@ -498,7 +499,7 @@ export class AppController {
   /** Lance les heuristiques locales. Ne modifie jamais le texte. */
   analyze(): readonly Suggestion[] {
     const already = new Set(this.#registry.list().map((entry) => entry.value.toLocaleLowerCase()));
-    this.#suggestions = this.#detect(this.#sourceText).filter(
+    this.#suggestions = this.#detect(this.#sourceText, this.#prefs.locale).filter(
       (suggestion) => !already.has(suggestion.value.trim().toLocaleLowerCase()),
     );
     this.#emit();
@@ -542,8 +543,21 @@ export class AppController {
 
   /** Ecrit en `localStorage` : appelee uniquement sur action utilisateur. */
   setPreferences(patch: Partial<UiPreferences>): void {
+    const localeChanged = patch.locale !== undefined && patch.locale !== this.#prefs.locale;
     this.#prefs = { ...this.#prefs, ...patch };
+    if (localeChanged) this.#suggestions = [];
     this.#persistence.savePreferences(this.#prefs);
+    this.#emit();
+  }
+
+  /**
+   * Applique une langue issue de l'URL (`?lang=en`) SANS ecrire en stockage.
+   * Respecte l'invariant 3 (zero ecriture au chargement).
+   */
+  setTransientLocale(locale: Locale): void {
+    if (this.#prefs.locale === locale) return;
+    this.#prefs = { ...this.#prefs, locale };
+    this.#suggestions = [];
     this.#emit();
   }
 
@@ -592,8 +606,14 @@ export class AppController {
 
   /** Chiffre les favoris existants et bascule le coffre en mode chiffre. */
   async enableEncryption(passphrase: string): Promise<VaultOutcome> {
+    const en = this.#prefs.locale === 'en';
     if (passphrase === '') {
-      return { ok: false, message: 'Phrase de passe vide : coffre non chiffré.' };
+      return {
+        ok: false,
+        message: en
+          ? 'Empty passphrase: vault was not encrypted.'
+          : 'Phrase de passe vide : coffre non chiffré.',
+      };
     }
     this.#vaultGeneration += 1;
     const payload = JSON.stringify(this.#registry.byScope('favorite'));
@@ -610,14 +630,23 @@ export class AppController {
     this.#persistence.saveFavoritesEncrypted(envelope);
     this.#persistence.saveFavoriteCounters(this.#registry.countersForScope('favorite'));
     this.#emit();
-    return { ok: true, message: 'Favoris chiffrés. Coffre déverrouillé pour cette session.' };
+    return {
+      ok: true,
+      message: en
+        ? 'Favorites encrypted. Vault unlocked for this session.'
+        : 'Favoris chiffrés. Coffre déverrouillé pour cette session.',
+    };
   }
 
   /** Ouvre le coffre et injecte les favoris dans le registre. */
   async unlockVault(passphrase: string): Promise<VaultOutcome> {
+    const en = this.#prefs.locale === 'en';
     const envelope = this.#lockedEnvelope;
     if (envelope === null) {
-      return { ok: false, message: "Aucun coffre chiffré n'est enregistré." };
+      return {
+        ok: false,
+        message: en ? 'No encrypted vault is stored.' : "Aucun coffre chiffré n'est enregistré.",
+      };
     }
     try {
       const opened = await openVault(envelope, passphrase);
@@ -633,12 +662,12 @@ export class AppController {
       this.#vaultIterations = opened.iterations;
       this.#vault = 'unlocked';
       this.#emit();
-      return { ok: true, message: 'Coffre déverrouillé.' };
+      return { ok: true, message: en ? 'Vault unlocked.' : 'Coffre déverrouillé.' };
     } catch (error: unknown) {
       if (error instanceof VaultUnlockError) {
-        return { ok: false, message: error.message };
+        return { ok: false, message: en ? 'Incorrect passphrase or altered vault.' : error.message };
       }
-      return { ok: false, message: 'Coffre illisible.' };
+      return { ok: false, message: en ? 'Unreadable vault.' : 'Coffre illisible.' };
     }
   }
 
