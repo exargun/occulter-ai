@@ -404,6 +404,10 @@ describe('ner — intégration UI débrayable, zéro écriture au chargement et 
     expect(app.snapshot().entries).toHaveLength(0); // Jamais anonymisé sans validation humaine !
     expect(app.snapshot().suggestions).toHaveLength(1);
     expect(document.querySelector('.suggestions')?.textContent).toContain('NER · 94 %');
+    expect(document.querySelector('.coverage__summary')?.textContent).toContain('NER local actif');
+    expect(document.querySelector('.coverage__summary')?.textContent).not.toContain(
+      'Ce que l’analyse ne cherche pas',
+    );
 
     // Débrayer le NER : décharge immédiatement le modèle.
     nerBtn?.click();

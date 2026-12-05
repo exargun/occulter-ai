@@ -34,6 +34,7 @@
 .btn--primary {
   background: var(--ink);
   color: var(--paper);
+  font-weight: 600;
 }
 
 .btn--primary:hover {
@@ -51,13 +52,17 @@
 }
 
 .btn--small {
-  min-height: var(--target-min);
-  padding: 0 var(--space-2);
+  min-height: 1.75rem;
+  padding: 0 0.625rem;
   font-size: var(--size-xs);
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
-.btn[disabled] {
+.btn[disabled],
+.btn[disabled]:hover {
   opacity: 1;
+  background: var(--surface);
   color: var(--ink-muted);
   border-color: var(--border-control);
   cursor: not-allowed;
@@ -216,6 +221,26 @@
 .preview__empty {
   color: var(--ink-muted);
   font-style: italic;
+}
+
+.preview__instruction {
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: var(--hairline) solid var(--border-control);
+  border-inline-start: 3px solid var(--border-strong);
+  background: var(--paper);
+  font-size: var(--size-sm);
+  color: var(--ink);
+}
+
+.preview__instruction-label {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
 }
 
 /* Jeton dans l'apercu annote : encre inversee, jamais la couleur seule. */
@@ -575,8 +600,13 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  min-height: var(--target-min);
+  min-height: 1.75rem;
   cursor: pointer;
+}
+
+.zone__head .checkbox {
+  font-size: var(--size-xs);
+  white-space: nowrap;
 }
 
 /* -- Coffre ----------------------------------------------------------------- */
@@ -585,11 +615,12 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: 1.75rem;
   font-family: var(--font-mono);
   font-size: var(--size-xs);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  padding: var(--space-1) var(--space-2);
+  padding: 0 var(--space-2);
   border: var(--hairline) solid var(--border-control);
 }
 
@@ -813,7 +844,7 @@
 }
 
 .ner-profile {
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius);
   padding: var(--space-3);
   background: var(--surface);

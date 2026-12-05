@@ -15,7 +15,6 @@ import {
   defaultFallbackCategory,
   type Locale,
 } from '../../core/types.ts';
-import { sampleTextForLocale } from '../../config/sample-text.ts';
 import { normalizeCategory } from '../../core/tokens.ts';
 import {
   checkedDetectorKindsForLocale,
@@ -25,7 +24,10 @@ import {
 } from '../../core/detectors.ts';
 import { snapToWords } from '../../core/text-utils.ts';
 import { htmlToMarkdown, shouldConvertHtml } from '../../core/html-to-markdown.ts';
-import { copyToClipboard } from '../../core/clipboard-payload.ts';
+import {
+  aiInstructionForLocale,
+  copyToClipboard,
+} from '../../core/clipboard-payload.ts';
 import { button, el, labelledField, replaceChildren } from '../dom.ts';
 import { tr } from '../i18n.ts';
 import { renderAnnotatedSource, renderRaw, sourceCounters } from '../preview.ts';
@@ -81,6 +83,7 @@ export class ZoneSourceView {
     attrs: { role: 'group', 'aria-label': "Mode d'aperçu" },
   });
   readonly #instructionText = document.createTextNode('Préfixer la consigne IA');
+  #instructionLabel!: HTMLLabelElement;
   readonly #caseText = document.createTextNode('Ignorer la casse');
   readonly #accentText = document.createTextNode('Ignorer les accents');
   readonly #textarea = el('textarea', {
@@ -90,6 +93,10 @@ export class ZoneSourceView {
   readonly #backdrop = el('div', { class: 'editor__backdrop', attrs: { 'aria-hidden': 'true' } });
   readonly #editor = el('div', { class: 'editor' });
   readonly #counters = el('span', { class: 'counter' });
+  readonly #previewInstruction = el('div', {
+    class: 'preview__instruction',
+    attrs: { hidden: true },
+  });
   readonly #previewBody = el('pre', { class: 'preview__content' });
   readonly #previewPane = el('div', { class: 'preview' });
   readonly #body = el('div', { class: 'zone__body' });
@@ -125,7 +132,6 @@ export class ZoneSourceView {
   readonly #pasteToggle: HTMLButtonElement;
 
   readonly #needsText: HTMLButtonElement[] = [];
-  readonly #sampleButton: HTMLButtonElement;
 
   #selection: { start: number; end: number; text: string } = { start: 0, end: 0, text: '' };
 
@@ -138,6 +144,7 @@ export class ZoneSourceView {
     this.#openNer = deps.openNer;
 
     this.#previewToggle = button('Aperçu', {
+      class: 'btn btn--small',
       pressed: true,
       onClick: () => {
         const next = !this.#app.snapshot().prefs.previewOn;
@@ -178,41 +185,19 @@ export class ZoneSourceView {
       },
     });
 
-    this.#sampleButton = button('Charger un exemple', {
-      class: 'btn btn--small',
-      onClick: () => {
-        this.#loadSample();
-      },
-    });
-
     this.root = this.#build();
     this.#wire();
-  }
-
-  #loadSample(): void {
-    const snapshot = this.#app.snapshot();
-    if (snapshot.sourceText !== '') return;
-    const locale = snapshot.prefs.locale;
-    const sample = sampleTextForLocale(locale);
-    this.#app.setSourceText(sample);
-    this.#textarea.value = sample;
-    this.#announcer.announce(
-      tr(
-        locale,
-        'Exemple chargé. Sélectionnez un nom pour le baliser, ou lancez l’analyse locale.',
-        'Sample loaded. Select a name to tag it, or run the local scan.',
-      ),
-    );
-    this.#textarea.focus();
-    this.#textarea.setSelectionRange(0, 0);
   }
 
   // -- Construction --------------------------------------------------------
 
   #build(): HTMLElement {
-    const instructionLabel = el(
+    this.#instructionLabel = el(
       'label',
-      { class: 'checkbox' },
+      {
+        class: 'checkbox',
+        attrs: { title: aiInstructionForLocale('fr') },
+      },
       this.#instructionCheckbox,
       this.#instructionText,
     );
@@ -237,7 +222,7 @@ export class ZoneSourceView {
       });
     }
     this.#copyButton = button('Copier pour IA', {
-      class: 'btn btn--primary',
+      class: 'btn btn--small btn--primary',
       onClick: () => {
         void this.#copy();
       },
@@ -263,7 +248,6 @@ export class ZoneSourceView {
     const headChildren: HTMLElement[] = [
       this.#title,
       this.#counters,
-      this.#sampleButton,
       this.#pasteToggle,
       this.#analyzeButton,
     ];
@@ -271,7 +255,7 @@ export class ZoneSourceView {
     headChildren.push(
       this.#previewToggle,
       this.#modeGroup,
-      instructionLabel,
+      this.#instructionLabel,
       this.#copyButton,
       this.#clearButton,
     );
@@ -291,7 +275,7 @@ export class ZoneSourceView {
     this.#inputLabel = field.querySelector('label');
     this.#inputHint = field.querySelector('.field__hint');
 
-    this.#previewPane.append(this.#previewBody);
+    this.#previewPane.append(this.#previewInstruction, this.#previewBody);
     this.#body.append(field, this.#previewPane);
 
     this.#suggestionsPane.hidden = true;
@@ -356,7 +340,6 @@ export class ZoneSourceView {
     this.#locale = locale;
 
     this.#title.textContent = tr(locale, '1. Texte source', '1. Source text');
-    this.#sampleButton.textContent = tr(locale, 'Charger un exemple', 'Load sample');
     this.#analyzeButton.textContent = tr(locale, 'Analyser (local)', 'Scan (local)');
     this.#previewToggle.textContent = tr(locale, 'Aperçu', 'Preview');
     this.#modeGroup.setAttribute('aria-label', tr(locale, "Mode d'aperçu", 'Preview mode'));
@@ -367,6 +350,7 @@ export class ZoneSourceView {
       'Préfixer la consigne IA',
       'Prefix AI instruction',
     );
+    this.#instructionLabel.title = aiInstructionForLocale(locale);
     this.#copyButton.textContent = tr(locale, 'Copier pour IA', 'Copy for AI');
     this.#clearButton.textContent = tr(locale, 'Vider le texte', 'Clear text');
     this.#selectionBar.setAttribute(
@@ -642,19 +626,32 @@ export class ZoneSourceView {
     this.#analyzedFound = found.length;
     this.#renderSuggestions(this.#app.snapshot());
 
+    const nerReady = snapshotBefore.prefs.nerEnabled && this.#ner?.status().phase === 'ready';
     const jamaisCherche = undetectedCategoriesForLocale(locale).join(', ');
     this.#announcer.announce(
-      found.length === 0
-        ? tr(
-            locale,
-            `Analyse locale terminée : aucun candidat détecté. Elle ne cherche pas ${jamaisCherche} : ces balises restent à poser à la main.`,
-            `Local scan finished: no candidates detected. It does not scan for ${jamaisCherche}: tag those manually.`,
-          )
-        : tr(
-            locale,
-            `Analyse locale terminée : ${String(found.length)} candidat${found.length > 1 ? 's' : ''} à valider. Elle ne cherche pas ${jamaisCherche}.`,
-            `Local scan finished: ${String(found.length)} candidate${found.length === 1 ? '' : 's'} to review. It does not scan for ${jamaisCherche}.`,
-          ),
+      nerReady
+        ? found.length === 0
+          ? tr(
+              locale,
+              'Analyse déterministe terminée (0 candidat) ; analyse NER locale en cours (probabiliste, relecture indispensable).',
+              'Deterministic scan finished (0 candidates); local NER pass running (probabilistic, human review required).',
+            )
+          : tr(
+              locale,
+              `Analyse déterministe terminée : ${String(found.length)} candidat${found.length > 1 ? 's' : ''} à valider ; analyse NER locale en cours.`,
+              `Deterministic scan finished: ${String(found.length)} candidate${found.length === 1 ? '' : 's'} to review; local NER pass running.`,
+            )
+        : found.length === 0
+          ? tr(
+              locale,
+              `Analyse locale terminée : aucun candidat détecté. Elle ne cherche pas ${jamaisCherche} : ces balises restent à poser à la main.`,
+              `Local scan finished: no candidates detected. It does not scan for ${jamaisCherche}: tag those manually.`,
+            )
+          : tr(
+              locale,
+              `Analyse locale terminée : ${String(found.length)} candidat${found.length > 1 ? 's' : ''} à valider. Elle ne cherche pas ${jamaisCherche}.`,
+              `Local scan finished: ${String(found.length)} candidate${found.length === 1 ? '' : 's'} to review. It does not scan for ${jamaisCherche}.`,
+            ),
     );
 
     if (snapshotBefore.prefs.nerEnabled && this.#ner !== undefined && analyse.trim() !== '') {
@@ -691,6 +688,7 @@ export class ZoneSourceView {
       const added = merged.length - beforeCount;
       this.#analyzedText = sourceText;
       this.#analyzedFound = merged.length;
+      this.#renderSuggestions(this.#app.snapshot());
 
       if (added > 0) {
         this.#announcer.announce(
@@ -709,12 +707,43 @@ export class ZoneSourceView {
     }
   }
 
-  #buildCoverageNotice(locale: Locale): HTMLElement {
+  #buildCoverageNotice(locale: Locale, nerActive: boolean): HTMLElement {
     const undetected = undetectedCategoriesForLocale(locale);
     const checked = checkedDetectorKindsForLocale(locale).map((k) => detectorKindLabel(k, locale));
     const unchecked = uncheckedDetectorKindsForLocale(locale).map((k) =>
       detectorKindLabel(k, locale),
     );
+
+    if (nerActive) {
+      return el(
+        'details',
+        { class: 'coverage' },
+        el('summary', {
+          class: 'coverage__summary',
+          text: tr(
+            locale,
+            'Couverture : clés vérifiées + NER local actif (probabiliste — relecture indispensable)',
+            'Coverage: deterministic scan + local NER active (probabilistic — human review required)',
+          ),
+        }),
+        el('p', {
+          class: 'muted',
+          text: tr(
+            locale,
+            `Vérifiés par une clé de contrôle : ${checked.join(', ')}. Reconnus à leur seule forme, donc à relire : ${unchecked.join(', ')}.`,
+            `Checksum-verified: ${checked.join(', ')}. Pattern-matched (review required): ${unchecked.join(', ')}. French national IDs (SIRET, SIREN, NIR) are disabled in English mode.`,
+          ),
+        }),
+        el('p', {
+          class: 'muted',
+          text: tr(
+            locale,
+            `Le modèle NER local complète l’analyse en proposant des candidats probables pour ${undetected.join(', ')}. Comme tout modèle statistique, il peut manquer des entités ou proposer des faux positifs : aucune valeur n’est remplacée sans votre validation, et la relecture finale reste indispensable.`,
+            `The local NER model supplements the scan by suggesting likely candidates for ${undetected.join(', ')}. Like any statistical model, it can miss entities or flag false positives: nothing is replaced without your approval, and final human review remains essential.`,
+          ),
+        }),
+      );
+    }
 
     return el(
       'details',
@@ -788,7 +817,6 @@ export class ZoneSourceView {
 
     const empty = snapshot.sourceText === '';
     for (const control of this.#needsText) control.disabled = empty;
-    this.#sampleButton.disabled = !empty;
 
     const { previewOn, previewMode, aiInstruction, pasteMode } = snapshot.prefs;
     this.#body.dataset['preview'] = previewOn ? 'on' : 'off';
@@ -895,6 +923,7 @@ export class ZoneSourceView {
   #renderPreview(snapshot: AppSnapshot): void {
     const locale = snapshot.prefs.locale;
     const raw = snapshot.prefs.previewMode === 'raw';
+    const withInstruction = snapshot.prefs.aiInstruction;
     this.#previewBody.className = `preview__content${raw ? ' preview__content--raw' : ''}`;
     this.#previewBody.setAttribute(
       'aria-label',
@@ -903,18 +932,35 @@ export class ZoneSourceView {
         : tr(locale, 'Aperçu annoté du texte anonymisé', 'Annotated preview of anonymized text'),
     );
 
-    if (snapshot.sourceText === '') {
+    if (!raw && withInstruction) {
+      this.#previewInstruction.hidden = false;
       replaceChildren(
-        this.#previewBody,
+        this.#previewInstruction,
         el('span', {
-          class: 'preview__empty',
-          text: tr(
-            locale,
-            'Collez ou saisissez un texte à gauche.',
-            'Paste or type text on the left.',
-          ),
+          class: 'preview__instruction-label',
+          text: tr(locale, 'Consigne IA préfixée', 'Prefixed AI instruction'),
         }),
+        aiInstructionForLocale(locale),
       );
+    } else {
+      this.#previewInstruction.hidden = true;
+    }
+
+    const emptyHint = el('span', {
+      class: 'preview__empty',
+      text: tr(
+        locale,
+        'Collez ou saisissez un texte à gauche.',
+        'Paste or type text on the left.',
+      ),
+    });
+
+    if (snapshot.sourceText === '') {
+      if (raw && withInstruction) {
+        replaceChildren(this.#previewBody, renderRaw(snapshot.payload), '\n\n', emptyHint);
+        return;
+      }
+      replaceChildren(this.#previewBody, emptyHint);
       return;
     }
     replaceChildren(
@@ -927,6 +973,7 @@ export class ZoneSourceView {
 
   #renderSuggestions(snapshot: AppSnapshot): void {
     const locale = snapshot.prefs.locale;
+    const nerActive = snapshot.prefs.nerEnabled && this.#ner?.status().phase === 'ready';
     const suggestions = snapshot.suggestions;
     if (this.#analyzedText !== snapshot.sourceText) {
       this.#analyzedText = null;
@@ -947,7 +994,7 @@ export class ZoneSourceView {
                     ? tr(locale, 'Aucun candidat détecté', 'No candidates detected')
                     : tr(locale, 'Tous les candidats ont été traités', 'All candidates reviewed'),
               }),
-              this.#buildCoverageNotice(locale),
+              this.#buildCoverageNotice(locale, nerActive),
             ]
           : []),
       );
@@ -1060,7 +1107,7 @@ export class ZoneSourceView {
         ),
       ),
       list,
-      this.#buildCoverageNotice(locale),
+      this.#buildCoverageNotice(locale, nerActive),
     );
 
     list.scrollTop = keptScroll;

@@ -102,8 +102,11 @@ La recette est à rejouer **sur l'hébergement réel**, en particulier :
 npm ci && npm run verify && npm run verify:release
 ```
 
-Doit donner : lint 0, typecheck 0, 521 tests verts, audit 0 vulnérabilité,
-build, `verify-dist OK` et `verify-release OK`.
+Doit donner : lint 0, typecheck 0, 540 tests verts, audit 0 vulnérabilité,
+build, `verify-dist OK` et `verify-release OK`. Note CSP : `script-src` autorise
+`'self' 'wasm-unsafe-eval'` pour compiler le runtime WASM/WebGPU du NER local
+optionnel, sans jamais autoriser `eval()` JS (`'unsafe-eval'` interdit) ni
+aucune requête réseau (`connect-src 'none'` intact).
 
 ```bash
 npm run preview

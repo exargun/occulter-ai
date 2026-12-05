@@ -39,16 +39,18 @@ RSSI** (`rssi.html`) et dans [SECURITY.md](SECURITY.md).
 
 | Fonction | Détail |
 | --- | --- |
-| **Anonymiser** | Sélection à la souris ou au clavier (`Alt+Maj+B`), catégories prédéfinies ou créées à la volée, options casse et accents par entrée. Le texte déjà balisé est surligné dans le champ. |
-| **Détecter** | Heuristiques locales : e-mails, téléphones FR/internationaux (espaces insécables compris), IBAN, SIRET, SIREN, NIR, IPv4, URLs — chacune avec sa catégorie sémantique dédiée (`[SIRET_1]`, `[NIR_1]`, etc.). Clés de contrôle arithmétiques (Luhn, mod 97) pour éviter les faux positifs. Validation humaine systématique. |
+| **Anonymiser** | Sélection à la souris ou au clavier (`Alt+Maj+B`), catégories prédéfinies ou créées à la volée, options casse et accents par entrée. Le texte déjà balisé est surligné dans le champ. Prévisualisation en direct (Annoté / Brut), y compris la consigne IA préfixée lorsqu'elle est cochée. |
+| **Détecter (déterministe)** | Heuristiques locales : e-mails, téléphones FR/internationaux (espaces insécables compris), IBAN, SIRET, SIREN, NIR, IPv4, URLs — chacune avec sa catégorie sémantique dédiée (`[SIRET_1]`, `[NIR_1]`, etc.). Clés de contrôle arithmétiques (Luhn, mod 97) pour éviter les faux positifs. Validation humaine systématique. |
+| **NER local optionnel** | Détection probabiliste des noms propres, sociétés et adresses en **WebGPU / WASM** dans un Web Worker dédié (`onnxruntime-web`), **100 % débrayable** (désactivé par défaut). Les fichiers ONNX + WASM sont chargés depuis un **dossier local** (cache OPFS optionnel) sans aucune requête réseau (`connect-src 'none'` intact). Suggestions à valider uniquement. |
+| **Import CSV / TSV** | Import simplifié de listes de valeurs dans les **Favoris** et dans le **Constructeur RSSI** (détection automatique du séparateur `,`/`;`/`\t` et des en-têtes FR/EN), avec aperçu et résolution explicite des conflits. |
 | **Coller riche** | Word, Outlook, Excel et web convertis en Markdown structuré, listes Word reconstruites comprises. Le HTML passe par un `DOMParser` inerte et n'atteint jamais le DOM. |
 | **Restituer** | Tolère les dérives des LLM : casse, espaces internes, échappements Markdown (`\[PRENOM\_1\]`), formatage englobant (`**[PRENOM_1]**`). Une balise inconnue est signalée et corrigeable, jamais remplacée au hasard. |
-| **Conserver** | Trois couches séparées : **référentiel RSSI** chiffré de l'organisation, **favoris personnels** (persistants, chiffrables par phrase de passe) et **temporaires** (effacés à la fermeture de l'onglet). Import/export JSON chiffré ou en clair. |
+| **Conserver** | Trois couches séparées : **référentiel RSSI** chiffré de l'organisation, **favoris personnels** (persistants, chiffrables par phrase de passe) et **temporaires** (effacés à la fermeture de l'onglet). Import/export JSON chiffré ou en clair, et import CSV/TSV. |
 | **Gouverner (RSSI)** | Constructeur local dédié (`rssi.html`, 100 % navigateur, hors connexion) et outil CLI Apache 2.0 (`npm run reference:seal`) pour valider et chiffrer un référentiel `occulter.reference` v1 en AES-GCM 256, avec date de validité (`valideJusquau`) et verrouillage de désactivation (`verrouillerDesactivation`). |
 | **Bilingue FR / EN** | Bascule instantanée `FR | EN` dans l'en-tête ou via `?lang=en`, avec catégories anglaises dédiées (`[PERSON_1]`, `[COMPANY_1]`, `[PHONE_1]`, etc.), débrayage automatique des identifiants français (SIRET/SIREN/NIR) et guide statique anglais (`how-it-works.html`). |
 | **Purger** | Un bouton efface la mémoire de travail, le stockage de session, verrouille le coffre Favoris et le référentiel RSSI, et écrase le presse-papiers. |
 
-### Démarrer en local
+### Démarrer en local ou auto-héberger sur un intranet en 2 minutes
 
 Prérequis : **Node.js 22+**.
 
@@ -68,6 +70,31 @@ npm run build && npm run preview
 besoin). Toute mesure de sécurité se fait sur `npm run preview` ou en
 production.
 
+#### Auto-hébergement intranet / air-gapped
+
+1. Générez le livrable statique autonome (`npm run build`) ou récupérez l'archive
+   d'une release GitHub (`dist/` ~540 ko, zéro backend, zéro URL externe, chemins
+   relatifs `base: './'`).
+2. Copiez le contenu de `dist/` sur votre serveur statique interne (Nginx,
+   Apache, IIS, Cloudflare Pages, sous-chemin `/occulter/` accepté).
+3. Appliquez les en-têtes HTTP de `public/_headers` (un exemple Nginx prêt à
+   l'emploi figure en commentaire dans ce fichier) et vérifiez dans `F12` que
+   `Content-Security-Policy` déclare bien `connect-src 'none'`.
+
+#### Préparer un dossier de modèle NER local hors navigateur (optionnel)
+
+```bash
+# Télécharge le modèle multilingue recommandé (nym-pii-multilingual q4, ~210 Mo, MIT)
+# + le runtime WASM local et génère un manifeste SHA-256 :
+npm run ner:download -- --model nym-q4 --out ./modele-ner
+
+# Alternative Apache 2.0 (mBERT multilingue int8, ~185 Mo) :
+npm run ner:download -- --model mbert-q8 --out ./modele-ner
+```
+
+Liez ensuite ce dossier depuis le bouton **NER** de l'interface (un guide pas à
+pas d'installation manuelle figure aussi dans la modale).
+
 ### Portes de validation
 
 ```bash
@@ -78,24 +105,27 @@ npm run verify && npm run verify:release
 | --- | --- |
 | `npm run lint` | 0 erreur, 0 avertissement (`--max-warnings 0`) |
 | `npm run typecheck` | 0 erreur, TypeScript strict |
-| `npm test` | 521 tests (cœur, UI, i18n, sécurité, accessibilité axe-core) |
+| `npm test` | 540 tests (cœur, UI, CSV, NER, i18n, sécurité, accessibilité axe-core) |
 | `npm audit --audit-level=moderate` | 0 vulnérabilité modérée ou supérieure, dépendances de développement incluses |
 | `npm run build` | Build Vite multi-pages (`index.html`, `tutoriel.html`, `how-it-works.html`, `rssi.html`) |
 | `npm run verify:dist` | 0 URL externe dans `dist/`, 3 sprites présents, OFL livrée, 0 référence cassée |
 | `npm run verify:release` | Identité légale complète, `LICENSE` et `NOTICE` conformes |
 | `npm run reference:seal -- <clair.json> <chiffre.json>` | Valide puis chiffre un référentiel RSSI `occulter.reference` v1 (clé aléatoire 256 bits ou `--phrase`) |
+| `npm run ner:download -- --model nym-q4 --out <dossier>` | Télécharge hors navigateur un modèle ONNX + runtime WASM local pour le NER optionnel |
 
 ### Garanties techniques
 
 - **Zéro dépendance npm dans le cœur métier.** `src/core/` n'utilise que
   TypeScript standard et les API natives du navigateur (`Web Crypto`,
-  `DOMParser`, `Storage`). Trois dépendances d'exécution en tout, toutes des
-  polices embarquées.
+  `DOMParser`, `Storage`). Côté exécution : trois polices `@fontsource` et
+  `onnxruntime-web` (chargé à la demande dans un Web Worker uniquement si le NER
+  optionnel est activé).
 - **Zéro écriture de stockage au chargement.** Ni `localStorage` ni
   `sessionStorage` ne sont touchés avant une action explicite de l'utilisateur
   (exemption de bandeau cookies CNIL art. 82, vérifiée par test).
 - **Zéro requête externe.** Polices, icônes et grain sont servis depuis la
-  même origine.
+  même origine. Le NER optionnel lit exclusivement les fichiers d'un dossier
+  local (ou du cache OPFS du navigateur), sans aucun `fetch()`.
 - **Chiffrement Web Crypto natif.** PBKDF2-HMAC-SHA-256 (600 000 itérations),
   AES-GCM 256 bits (en-tête lié en AAD pour le référentiel RSSI), clé non
   extractible gardée en RAM uniquement.
@@ -151,30 +181,45 @@ the **CISO Space** (`rssi.html?lang=en`), the static guide
 
 | Feature | Details |
 | --- | --- |
-| **Anonymize** | Mouse or keyboard selection (`Alt+Shift+B`), universal English categories (`[PERSON_1]`, `[COMPANY_1]`, `[PHONE_1]`, etc.) or custom categories on the fly, per-entry case and accent options. |
-| **Local scan** | Deterministic heuristics: e-mail, phone, IBAN (ISO 13616 mod-97), IPv4, URLs — plus SIRET/SIREN/NIR in French mode (automatically disabled in English mode). Every suggestion requires explicit human approval; person names and addresses are never guessed. |
+| **Anonymize** | Mouse or keyboard selection (`Alt+Shift+B`), universal English categories (`[PERSON_1]`, `[COMPANY_1]`, `[PHONE_1]`, etc.) or custom categories on the fly, per-entry case and accent options, live Annotated/Raw preview including the prefixed AI instruction when enabled. |
+| **Deterministic scan** | Local heuristics: e-mail, phone, IBAN (ISO 13616 mod-97), IPv4, URLs — plus SIRET/SIREN/NIR in French mode (automatically disabled in English mode). Every suggestion requires explicit human approval. |
+| **Optional local NER** | Probabilistic detection of person names, organizations, and street addresses via **WebGPU / WASM** in a dedicated Web Worker (`onnxruntime-web`), **100% toggleable** (OFF by default). ONNX model + WASM binary load from a **local folder** (optional OPFS cache) with zero `fetch()` calls (`connect-src 'none'` preserved). Suggestion-only; human review required. |
+| **CSV / TSV import** | Streamlined import into **Favorites** and the **CISO Reference builder** (auto-detects `,`/`;`/`\t` and FR/EN headers) with preview and explicit conflict resolution. |
 | **Rich paste** | Converts Word, Outlook, Excel, and web clipboard HTML into structured Markdown via an inert `DOMParser` (never injected into the DOM). |
 | **Restore** | Tolerates typical LLM drift (casing, inner spaces, Markdown escapes `\[PERSON\_1\]`, bold wrapping). Unrecognized tokens are flagged and fixable, never silently replaced. |
 | **Three-layer registry** | **Organization CISO reference** (encrypted AES-GCM 256 at rest, RAM-only key), **personal favorites** (persistent, optional PBKDF2 600,000-iteration encrypted vault), and **temporary** entries (cleared when the tab closes). |
 | **CISO governance** | Dedicated offline browser builder (`rssi.html?lang=en`) and Apache 2.0 CLI (`npm run reference:seal`) using the open `occulter.reference` v1 schema, supporting expiry dates (`valideJusquau`) and rule lock (`verrouillerDesactivation`). |
 | **Emergency purge** | One button wipes both text fields, clears session tokens, locks vaults and references, and overwrites the clipboard. |
 
-### Run locally or self-host on an air-gapped intranet
+### Self-host on an air-gapped intranet in 2 minutes
 
-Prerequisites: **Node.js 22+**.
+Prerequisites for building from source: **Node.js 22+**.
 
 ```bash
 npm ci
 npm run verify && npm run verify:release
 ```
 
-`npm run build` outputs a self-contained static `dist/` folder (~370 KB, zero
-backend, zero external URLs) deployable on any internal static web server or
-intranet subpath (`base: './'`).
+1. `npm run build` outputs a self-contained static `dist/` folder (~540 KB, zero
+   backend, zero external URLs, relative paths via `base: './'`).
+2. Copy `dist/` to any internal static web server (Nginx, Apache, IIS,
+   Cloudflare Pages — subpath hosting such as `/occulter/` works out of the box).
+3. Apply the HTTP security headers from `public/_headers` (an equivalent Nginx
+   snippet is included in comments) and verify `connect-src 'none'` in DevTools.
 
 ```bash
 npm run dev      # local dev server (HMR, relaxed CSP)
 npm run preview  # serve dist/ under exact production CSP headers (connect-src 'none')
+```
+
+#### Prepare a local NER model folder offline (optional)
+
+```bash
+# Recommended multilingual model (nym-pii-multilingual q4, ~210 MB, MIT) + local WASM runtime
+npm run ner:download -- --model nym-q4 --out ./ner-model
+
+# Apache 2.0 alternative (mBERT multilingual int8, ~185 MB)
+npm run ner:download -- --model mbert-q8 --out ./ner-model
 ```
 
 #### Seal an organization reference via CLI
@@ -198,7 +243,7 @@ Every commit passes `npm run verify && npm run verify:release`
   `RTCPeerConnection` / `window.open` (`scripts/verify-dist.ts`).
 - **Zero storage writes on page load** (`localStorage` / `sessionStorage`
   untouched until explicit user action).
-- **521 automated tests**, including WCAG 2.2 Level AA checked via `axe-core`
+- **540 automated tests**, including WCAG 2.2 Level AA checked via `axe-core`
   across both French and English interfaces.
 
 ---
