@@ -108,7 +108,7 @@ npm run verify && npm run verify:release
 | --- | --- |
 | `npm run lint` | 0 erreur, 0 avertissement (`--max-warnings 0`) |
 | `npm run typecheck` | 0 erreur, TypeScript strict |
-| `npm test` | 547 tests (cœur, UI, CSV, NER, OCR/PDF, i18n, sécurité, accessibilité axe-core) |
+| `npm test` | 549 tests (cœur, UI, CSV, NER, OCR/PDF, i18n, sécurité, accessibilité axe-core) |
 | `npm audit --audit-level=moderate` | 0 vulnérabilité modérée ou supérieure, dépendances de développement incluses |
 | `npm run build` | Build Vite multi-pages (`index.html`, `tutoriel.html`, `how-it-works.html`, `rssi.html`) |
 | `npm run verify:dist` | 0 URL externe dans `dist/`, 3 sprites présents, OFL livrée, 0 référence cassée |
@@ -251,7 +251,7 @@ Every commit passes `npm run verify && npm run verify:release`
   `RTCPeerConnection` / `window.open` (`scripts/verify-dist.ts`).
 - **Zero storage writes on page load** (`localStorage` / `sessionStorage`
   untouched until explicit user action).
-- **547 automated tests**, including WCAG 2.2 Level AA checked via `axe-core`
+- **549 automated tests**, including WCAG 2.2 Level AA checked via `axe-core`
   across both French and English interfaces.
 
 ---

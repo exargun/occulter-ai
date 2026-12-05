@@ -435,6 +435,55 @@ describe('passe UX du 27 novembre 2026', () => {
       expect(instructionBox?.hidden).toBe(true);
     });
 
+    it('affiche un guide rapide 3 etapes a vide qui disparait des la saisie, et replie les options avancees par defaut', () => {
+      const guide = document.querySelector<HTMLElement>('.preview__guide');
+      const optionsBtn = document.querySelector<HTMLButtonElement>('[data-zone-options-toggle="true"]');
+      const optionsBar = document.getElementById('zone1-options');
+
+      expect(guide?.hidden).toBe(false);
+      expect(guide?.textContent).toContain('Prise en main rapide');
+      expect(guide?.querySelector('a')?.getAttribute('href')).toBe('./tutoriel.html');
+
+      // Options repliees par defaut, sans ecriture en stockage.
+      expect(optionsBtn?.getAttribute('aria-expanded')).toBe('false');
+      expect(optionsBar?.hidden).toBe(true);
+      expect(optionsBtn?.textContent).toBe('Options');
+
+      // Ouvrir les options avancees puis activer la consigne IA -> badge compteur visible.
+      optionsBtn?.click();
+      expect(optionsBtn?.getAttribute('aria-expanded')).toBe('true');
+      expect(optionsBar?.hidden).toBe(false);
+
+      app.setPreferences({ aiInstruction: true });
+      expect(optionsBtn?.textContent).toBe('Options (1)');
+
+      // Saisir un texte fait disparaitre le guide instantanement.
+      const textarea = document.getElementById('source-input');
+      if (!(textarea instanceof HTMLTextAreaElement)) throw new Error('zone source absente');
+      textarea.value = 'Texte réel.';
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(guide?.hidden).toBe(true);
+    });
+
+    it('declenche un filet beforeunload uniquement si des balises temporaires existent sans reponse IA collee', () => {
+      const fireBeforeUnload = (): boolean => {
+        const evt = new Event('beforeunload', { cancelable: true });
+        globalThis.dispatchEvent(evt);
+        return evt.defaultPrevented;
+      };
+
+      // Aucune balise -> pas d'alerte a la fermeture.
+      expect(fireBeforeUnload()).toBe(false);
+
+      // Balise temporaire + Zone 2 vide -> avertissement navigateur declenche.
+      app.addEntry({ value: 'Alice', category: 'PRENOM', scope: 'temporary' });
+      expect(fireBeforeUnload()).toBe(true);
+
+      // Reponse IA collee en Zone 2 -> plus d'avertissement.
+      app.setLlmText('Réponse avec [PRENOM_1].');
+      expect(fireBeforeUnload()).toBe(false);
+    });
+
     it('desactive copier et vider en Zone 2 tant qu’aucune reponse n’est collee', () => {
       const copie = byText('Copier le texte restauré');
       expect(copie?.disabled).toBe(true);

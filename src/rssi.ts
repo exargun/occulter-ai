@@ -61,6 +61,7 @@ function slugifyOrg(name: string): string {
 const RSSI_EN_STATIC: Readonly<Record<string, string>> = {
   skip: 'Skip to main content',
   tagline: 'CISO Space — encrypted organization reference',
+  navAudit: '5-min audit',
   navTutorial: 'How it works',
   navTool: 'Open tool',
   h1: 'Prepare an encrypted CISO reference',

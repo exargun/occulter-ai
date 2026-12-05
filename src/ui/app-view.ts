@@ -331,6 +331,18 @@ export class AppView {
         this.#update(this.#app.snapshot());
       });
     }
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      if (!this.#zoneSource.root.isConnected) {
+        globalThis.removeEventListener('beforeunload', onBeforeUnload);
+        return;
+      }
+      const snap = this.#app.snapshot();
+      const hasTemporary = snap.entries.some((entry) => entry.scope === 'temporary');
+      if (hasTemporary && snap.llmText.trim() === '') {
+        event.preventDefault();
+      }
+    };
+    globalThis.addEventListener('beforeunload', onBeforeUnload);
     this.#installShortcuts(doc);
     void this.#probeHardware();
   }

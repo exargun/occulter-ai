@@ -97,9 +97,17 @@ export class ZoneSourceView {
     class: 'preview__instruction',
     attrs: { hidden: true },
   });
+  readonly #previewGuide = el('div', {
+    class: 'preview__guide',
+    attrs: { hidden: true },
+  });
   readonly #previewBody = el('pre', { class: 'preview__content' });
   readonly #previewPane = el('div', { class: 'preview' });
   readonly #body = el('div', { class: 'zone__body' });
+  readonly #optionsBar = el('div', {
+    class: 'zone__options',
+    attrs: { id: 'zone1-options', hidden: true },
+  });
   readonly #selectionBar = el('div', {
     class: 'selection-bar',
     attrs: { role: 'group', 'aria-label': 'Baliser la sélection' },
@@ -116,6 +124,8 @@ export class ZoneSourceView {
   #inputHint: HTMLElement | null = null;
   #analyzeButton!: HTMLButtonElement;
   #nerButton: HTMLButtonElement | null = null;
+  #optionsToggle!: HTMLButtonElement;
+  #optionsOpen = false;
   #copyButton!: HTMLButtonElement;
   #clearButton!: HTMLButtonElement;
   #addSelectionButton!: HTMLButtonElement;
@@ -221,6 +231,21 @@ export class ZoneSourceView {
         },
       });
     }
+    this.#optionsToggle = button('Options', {
+      class: 'btn btn--small',
+      dataset: { zoneOptionsToggle: 'true' },
+      attrs: { 'aria-expanded': 'false', 'aria-controls': 'zone1-options' },
+      onClick: () => {
+        this.#optionsOpen = !this.#optionsOpen;
+        this.#optionsBar.hidden = !this.#optionsOpen;
+        this.#optionsToggle.setAttribute('aria-expanded', String(this.#optionsOpen));
+        this.#announcer.announce(
+          this.#optionsOpen
+            ? tr(this.#locale, 'Options avancées affichées.', 'Advanced options shown.')
+            : tr(this.#locale, 'Options avancées masquées.', 'Advanced options hidden.'),
+        );
+      },
+    });
     this.#copyButton = button('Copier pour IA', {
       class: 'btn btn--small btn--primary',
       onClick: () => {
@@ -245,21 +270,22 @@ export class ZoneSourceView {
     this.#needsText.push(this.#analyzeButton, this.#copyButton, this.#clearButton);
 
     this.#modeGroup.append(this.#modeAnnotated, this.#modeRaw);
-    const headChildren: HTMLElement[] = [
+    const optionsChildren: HTMLElement[] = [this.#pasteToggle];
+    if (this.#nerButton !== null) optionsChildren.push(this.#nerButton);
+    optionsChildren.push(this.#modeGroup, this.#instructionLabel);
+    this.#optionsBar.append(...optionsChildren);
+
+    const head = el(
+      'div',
+      { class: 'zone__head' },
       this.#title,
       this.#counters,
-      this.#pasteToggle,
       this.#analyzeButton,
-    ];
-    if (this.#nerButton !== null) headChildren.push(this.#nerButton);
-    headChildren.push(
       this.#previewToggle,
-      this.#modeGroup,
-      this.#instructionLabel,
+      this.#optionsToggle,
       this.#copyButton,
       this.#clearButton,
     );
-    const head = el('div', { class: 'zone__head' }, ...headChildren);
 
     this.#buildSelectionBar();
 
@@ -275,7 +301,7 @@ export class ZoneSourceView {
     this.#inputLabel = field.querySelector('label');
     this.#inputHint = field.querySelector('.field__hint');
 
-    this.#previewPane.append(this.#previewInstruction, this.#previewBody);
+    this.#previewPane.append(this.#previewInstruction, this.#previewGuide, this.#previewBody);
     this.#body.append(field, this.#previewPane);
 
     this.#suggestionsPane.hidden = true;
@@ -284,6 +310,7 @@ export class ZoneSourceView {
       'section',
       { class: 'zone', attrs: { 'aria-labelledby': 'zone1-title' } },
       head,
+      this.#optionsBar,
       this.#selectionBar,
       this.#body,
       this.#suggestionsPane,
@@ -830,11 +857,31 @@ export class ZoneSourceView {
         ? `Paste: ${pasteMode === 'markdown' ? 'Markdown' : 'Plain'}`
         : `Collage : ${pasteMode === 'markdown' ? 'Markdown' : 'Brut'}`;
     this.#syncNerButton(snapshot.prefs.nerEnabled, locale);
+    this.#syncOptionsButton(snapshot);
 
     this.#syncCategories(snapshot);
     this.#renderBackdrop(snapshot);
     if (previewOn) this.#renderPreview(snapshot);
     this.#renderSuggestions(snapshot);
+  }
+
+  #syncOptionsButton(snapshot: AppSnapshot): void {
+    const { nerEnabled, aiInstruction, previewMode, pasteMode } = snapshot.prefs;
+    let activeCount = 0;
+    if (nerEnabled) activeCount += 1;
+    if (aiInstruction) activeCount += 1;
+    if (previewMode === 'raw') activeCount += 1;
+    if (pasteMode === 'plain') activeCount += 1;
+
+    if (activeCount === 0) {
+      this.#optionsToggle.textContent = 'Options';
+      return;
+    }
+    if (nerEnabled && activeCount === 1) {
+      this.#optionsToggle.textContent = 'Options · NER';
+      return;
+    }
+    this.#optionsToggle.textContent = `Options (${String(activeCount)})`;
   }
 
   #syncNerButton(enabled: boolean, locale: Locale): void {
@@ -956,13 +1003,79 @@ export class ZoneSourceView {
     });
 
     if (snapshot.sourceText === '') {
-      if (raw && withInstruction) {
-        replaceChildren(this.#previewBody, renderRaw(snapshot.payload), '\n\n', emptyHint);
+      if (raw) {
+        this.#previewGuide.hidden = true;
+        this.#previewBody.hidden = false;
+        if (withInstruction) {
+          replaceChildren(this.#previewBody, renderRaw(snapshot.payload), '\n\n', emptyHint);
+          return;
+        }
+        replaceChildren(this.#previewBody, emptyHint);
         return;
       }
-      replaceChildren(this.#previewBody, emptyHint);
+
+      this.#previewBody.hidden = true;
+      this.#previewGuide.hidden = false;
+      const guideHref = locale === 'en' ? './how-it-works.html' : './tutoriel.html';
+      replaceChildren(
+        this.#previewGuide,
+        el('p', {
+          class: 'preview__guide-title',
+          text: tr(locale, 'Prise en main rapide (3 étapes)', 'Quick start (3 steps)'),
+        }),
+        el(
+          'ol',
+          { class: 'preview__steps' },
+          el(
+            'li',
+            {},
+            el('strong', { text: tr(locale, 'Collez votre texte', 'Paste your text') }),
+            tr(
+              locale,
+              ' à gauche (ou déposez un PDF dans Document / OCR).',
+              ' on the left (or drop a PDF in Document / OCR).',
+            ),
+          ),
+          el(
+            'li',
+            {},
+            tr(locale, 'Cliquez sur ', 'Click '),
+            el('strong', { text: tr(locale, 'Analyser (local)', 'Scan (local)') }),
+            tr(
+              locale,
+              ' ou sélectionnez un nom à la souris pour le baliser.',
+              ' or highlight a name with your mouse to tag it.',
+            ),
+          ),
+          el(
+            'li',
+            {},
+            tr(locale, 'Cliquez sur ', 'Click '),
+            el('strong', { text: tr(locale, 'Copier pour IA', 'Copy for AI') }),
+            tr(
+              locale,
+              ', puis collez la réponse du modèle en Zone 2 pour retrouver vos valeurs.',
+              ', then paste the model’s reply into Zone 2 to restore your values.',
+            ),
+          ),
+        ),
+        el(
+          'p',
+          { class: 'preview__guide-foot' },
+          tr(locale, 'Première visite ? Consultez ', 'First visit? Read '),
+          el('a', {
+            class: 'preview__guide-link',
+            text: tr(locale, 'Comment ça marche', 'How it works'),
+            attrs: { href: guideHref },
+          }),
+          tr(locale, ' (ou essayez un exemple).', ' (or try a sample).'),
+        ),
+      );
       return;
     }
+
+    this.#previewGuide.hidden = true;
+    this.#previewBody.hidden = false;
     replaceChildren(
       this.#previewBody,
       raw

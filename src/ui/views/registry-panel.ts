@@ -425,8 +425,16 @@ export class RegistryPanelView {
     const list = el('ul', { class: 'registry-list' });
     for (const entry of entries) list.append(this.#renderEntry(entry, snapshot));
 
+    const shortTag =
+      key === 'temporary'
+        ? tr(locale, 'cet onglet', 'this tab')
+        : key === 'favorite'
+          ? tr(locale, 'conservés', 'saved')
+          : tr(locale, 'organisation', 'org rules');
+
     const head: (Node | string)[] = [
       el('span', { class: 'registry-group__name', text: title }),
+      el('span', { class: 'registry-group__tag', text: shortTag }),
       el('span', { class: 'counter', text: String(entries.length) }),
     ];
 
