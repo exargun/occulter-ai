@@ -232,6 +232,28 @@ describe('ner/bio-decoder — décodage BIO et fusion déterministe prioritaire'
     });
   });
 
+  it('mappe BUILDING_NUMBER/STREET_NAME/ZIP_CODE/CITY en ADRESSE et les fusionne en une seule adresse postale', () => {
+    const text = 'Son siège est au 14 rue des Charmilles, 69007 Lyon.';
+    const entities = [
+      { label: 'BUILDING_NUMBER', start: 17, end: 19, score: 0.99 },
+      { label: 'STREET_NAME', start: 20, end: 38, score: 0.98 },
+      { label: 'ZIP_CODE', start: 40, end: 45, score: 0.99 },
+      { label: 'CITY', start: 46, end: 50, score: 1.0 },
+    ];
+
+    const fr = nerEntitiesToSuggestions(text, entities, 'fr');
+    expect(fr).toHaveLength(1);
+    expect(fr[0]).toMatchObject({
+      kind: 'NER',
+      category: 'ADRESSE',
+      value: '14 rue des Charmilles, 69007 Lyon',
+    });
+
+    const en = nerEntitiesToSuggestions(text, entities, 'en');
+    expect(en).toHaveLength(1);
+    expect(en[0]?.category).toBe('ADDRESS');
+  });
+
   it('conserve les heuristiques déterministes prioritaires sur les chevauchements NER', () => {
     const heuristic: Suggestion[] = [
       {

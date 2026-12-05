@@ -13,7 +13,11 @@
 import type { Locale } from '../../core/types.ts';
 import { copyToClipboard } from '../../core/clipboard-payload.ts';
 import { probeCapabilities, type HardwareCapabilities } from '../../ocr/capabilities.ts';
-import { NER_MODEL_PROFILES, NER_WASM_FILENAME } from '../../ner/catalog.ts';
+import {
+  NER_MODEL_PROFILES,
+  NER_WASM_FILENAME,
+  NER_WASM_UNPKG_PATH,
+} from '../../ner/catalog.ts';
 import type { NerEngine, NerEngineStatus } from '../../ner/ner-engine.ts';
 import type { AppController } from '../app-controller.ts';
 import type { Announcer } from '../a11y.ts';
@@ -313,8 +317,76 @@ export function buildNerModal(deps: NerModalDeps): ModalContent {
         el('code', { class: 'mono', text: cliCmd }),
         copyCommand(cliCmd, 'Commande CLI', 'CLI command'),
       ),
+      el(
+        'p',
+        { class: 'muted' },
+        el('strong', {
+          text: tr(locale, 'Fichiers requis dans le dossier : ', 'Required files in folder: '),
+        }),
+        el('code', { class: 'mono', text: profile.files.join(', ') }),
+      ),
     );
   });
+
+  const manualGuide = el(
+    'details',
+    { class: 'coverage' },
+    el('summary', {
+      class: 'coverage__summary',
+      text: tr(
+        locale,
+        'Installation manuelle pas à pas (sans Node.js ni terminal)',
+        'Manual step-by-step setup (no Node.js or terminal required)',
+      ),
+    }),
+    el(
+      'ol',
+      { class: 'csv-list' },
+      el('li', {
+        text: tr(
+          locale,
+          'Créez un dossier vide sur votre ordinateur (ex. ner-nym-q4).',
+          'Create an empty folder on your computer (e.g. ner-nym-q4).',
+        ),
+      }),
+      el('li', {
+        text: tr(
+          locale,
+          'Sur la page Hugging Face du modèle choisi, téléchargez à la racine config.json et tokenizer.json.',
+          'On the chosen model’s Hugging Face page, download config.json and tokenizer.json from the root.',
+        ),
+      }),
+      el('li', {
+        text: tr(
+          locale,
+          'Dans le sous-dossier onnx/, téléchargez model_q4.onnx ET model_q4.onnx_data (pour nym-q4 ; ou uniquement model_quantized.onnx pour mbert-q8) et placez-les dans votre dossier.',
+          'Inside the onnx/ subfolder, download model_q4.onnx AND model_q4.onnx_data (for nym-q4; or only model_quantized.onnx for mbert-q8) and place them in your folder.',
+        ),
+      }),
+      el(
+        'li',
+        {},
+        tr(
+          locale,
+          `Téléchargez le moteur WebAssembly (${NER_WASM_FILENAME}) dans le même dossier : `,
+          `Download the WebAssembly runtime (${NER_WASM_FILENAME}) into the same folder: `,
+        ),
+        el(
+          'div',
+          { class: 'ner-profile__row' },
+          el('code', { class: 'mono', text: NER_WASM_UNPKG_PATH }),
+          copyCommand(NER_WASM_UNPKG_PATH, 'Chemin WASM', 'WASM path'),
+        ),
+      ),
+      el('li', {
+        text: tr(
+          locale,
+          'Revenez ici, cochez « Mémoriser dans le cache OPFS » (pour ne le faire qu’une seule fois), puis cliquez sur « Lier un dossier modèle local… ».',
+          'Come back here, check “Remember in OPFS cache” (to do this only once), then click “Link local model folder…”.',
+        ),
+      }),
+    ),
+  );
 
   container.append(
     el(
@@ -364,10 +436,11 @@ export function buildNerModal(deps: NerModalDeps): ModalContent {
       class: 'muted',
       text: tr(
         locale,
-        `Pour préserver connect-src 'none', Occulter ne télécharge jamais de modèle depuis le navigateur. Préparez le dossier sur votre poste avec la commande CLI ci-dessous (ou placez manuellement config.json, tokenizer.json, model*.onnx et ${NER_WASM_FILENAME} dans un dossier), puis liez-le.`,
-        `To preserve connect-src 'none', Occulter never downloads models from the browser. Prepare the folder on your workstation with the CLI command below (or manually place config.json, tokenizer.json, model*.onnx, and ${NER_WASM_FILENAME} in a folder), then link it.`,
+        'Pour préserver connect-src \'none\', Occulter ne télécharge jamais de modèle depuis le navigateur. Utilisez la commande CLI ci-dessous ou suivez l’installation manuelle pas à pas.',
+        'To preserve connect-src \'none\', Occulter never downloads models from the browser. Use the CLI command below or follow the manual step-by-step setup.',
       ),
     }),
+    manualGuide,
     ...profileCards,
   );
 

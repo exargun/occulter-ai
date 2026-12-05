@@ -154,6 +154,55 @@ function trimEntitySpan(text: string, start: number, end: number): OffsetSpan {
   return [s, e];
 }
 
+const ADDRESS_SEPARATOR_RE = /^[\s,\-/–—]{1,4}$/u;
+
+/**
+ * Regroupe les fragments d'adresse consecutifs (numero de rue, nom de voie,
+ * code postal, ville) separes uniquement par des espaces ou ponctuation courte
+ * en une seule suggestion `ADRESSE` / `ADDRESS` coherente.
+ *
+ * Evite par exemple de proposer « 14 » isole comme candidat (qui masquerait
+ * ensuite n'importe quel nombre « 14 » dans le texte).
+ */
+function coalesceAddressSuggestions(
+  text: string,
+  suggestions: readonly Suggestion[],
+): Suggestion[] {
+  const out: Suggestion[] = [];
+  for (const item of suggestions) {
+    const prev = out[out.length - 1];
+    const isAddress = item.category === 'ADRESSE' || item.category === 'ADDRESS';
+
+    if (
+      prev?.kind === 'NER' &&
+      item.kind === 'NER' &&
+      prev.category === item.category &&
+      isAddress &&
+      item.start >= prev.end
+    ) {
+      const gap = text.slice(prev.end, item.start);
+      if (gap === '' || ADDRESS_SEPARATOR_RE.test(gap)) {
+        const mergedEnd = Math.max(prev.end, item.end);
+        const mergedValue = text.slice(prev.start, mergedEnd);
+        const mergedScore = Math.round(((prev.score + item.score) / 2) * 100) / 100;
+        out[out.length - 1] = {
+          kind: 'NER',
+          category: prev.category,
+          value: mergedValue,
+          start: prev.start,
+          end: mergedEnd,
+          confidence: mergedScore >= 0.85 ? 'high' : 'medium',
+          score: mergedScore,
+          nerLabel: 'STREET_ADDRESS',
+        };
+        continue;
+      }
+    }
+    out.push(item);
+  }
+  return out;
+}
+
 /**
  * Transforme les entites NER decodees en `Suggestion` Occulter (avec confiance)
  * et filtre les valeurs triviales (1 caractere ou deja balisees `[TAG_1]`).
@@ -202,7 +251,7 @@ export function nerEntitiesToSuggestions(
     });
   }
 
-  return out;
+  return coalesceAddressSuggestions(text, out);
 }
 
 /**

@@ -25,6 +25,9 @@ export interface NerModelProfile {
 }
 
 export const NER_WASM_FILENAME = 'ort-wasm-simd-threaded.asyncify.wasm';
+/** Chemin nu (sans https://) pour le telechargement manuel du runtime WASM. */
+export const NER_WASM_UNPKG_PATH =
+  'unpkg.com/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.asyncify.wasm';
 
 /** Modeles ouverts recommandes, valides pour WebGPU et WASM. */
 export const NER_MODEL_PROFILES: readonly NerModelProfile[] = [
@@ -267,17 +270,26 @@ export function mapNerLabelToCategory(rawLabel: string, locale: Locale): Categor
     return en ? 'COMPANY' : 'ENTREPRISE';
   }
 
-  // Adresses et lieux
+  // Adresses et lieux (couvre les 8 labels d'adresse de nym-pii-multilingual + CoNLL)
   if (
     stripped === 'LOC' ||
     stripped === 'LOCATION' ||
     stripped === 'GPE' ||
     stripped === 'ADDRESS' ||
     stripped === 'STREET' ||
+    stripped === 'STREET_NAME' ||
+    stripped === 'STREETNAME' ||
     stripped === 'STREET_ADDRESS' ||
+    stripped === 'SECONDARY_ADDRESS' ||
     stripped === 'BUILDINGNUM' ||
+    stripped === 'BUILDING_NUMBER' ||
+    stripped === 'HOUSE_NUMBER' ||
+    stripped === 'STREET_NUMBER' ||
     stripped === 'CITY' ||
+    stripped === 'ZIP' ||
     stripped === 'ZIPCODE' ||
+    stripped === 'ZIP_CODE' ||
+    stripped === 'POSTCODE' ||
     stripped === 'POSTAL_CODE' ||
     stripped === 'STATE' ||
     stripped === 'COUNTRY' ||
@@ -293,17 +305,24 @@ export function mapNerLabelToCategory(rawLabel: string, locale: Locale): Categor
     stripped === 'PHONE_NUMBER' ||
     stripped === 'TELEPHONE' ||
     stripped === 'TELEPHONENUM' ||
-    stripped === 'FAX'
+    stripped === 'FAX' ||
+    stripped === 'FAX_NUMBER'
   ) {
     return en ? 'PHONE' : 'TELEPHONE';
   }
   if (stripped === 'IBAN') return 'IBAN';
-  if (stripped === 'IP' || stripped === 'IPV4' || stripped === 'IP_ADDRESS' || stripped === 'IPV6') {
+  if (
+    stripped === 'IP' ||
+    stripped === 'IPV4' ||
+    stripped === 'IP_ADDRESS' ||
+    stripped === 'IPV6' ||
+    stripped === 'MAC_ADDRESS'
+  ) {
     return 'IPV4';
   }
   if (stripped === 'URL' || stripped === 'WEBSITE') return 'URL';
 
-  // Identifiants sensibles, dates de naissance, cles, numeros de dossier
+  // Identifiants sensibles, dates de naissance, cles, numeros de dossier, banque
   if (
     stripped.includes('ID') ||
     stripped.includes('SSN') ||
@@ -312,6 +331,11 @@ export function mapNerLabelToCategory(rawLabel: string, locale: Locale): Categor
     stripped.includes('LICENCE') ||
     stripped.includes('CARD') ||
     stripped.includes('ACCOUNT') ||
+    stripped.includes('ROUTING') ||
+    stripped.includes('SWIFT') ||
+    stripped.includes('BIC') ||
+    stripped === 'CVV' ||
+    stripped === 'PIN' ||
     stripped.includes('TAX') ||
     stripped.includes('TIN') ||
     stripped.includes('MEDICAL') ||
@@ -322,6 +346,7 @@ export function mapNerLabelToCategory(rawLabel: string, locale: Locale): Categor
     stripped.includes('DOB') ||
     stripped.includes('BIRTH') ||
     stripped === 'DATE' ||
+    stripped === 'TIME' ||
     stripped === 'AGE' ||
     stripped === 'REF'
   ) {
