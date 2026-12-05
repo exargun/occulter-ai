@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      name="description"
+      content="How to anonymize text locally before pasting it into an AI assistant, then restore your original values in its reply. Four steps, zero network, verifiable in DevTools."
+    />
+    <meta name="theme-color" content="#f7f4ed" />
+    <link rel="icon" type="image/webp" href="./assets/rita/Rita_censured.webp" />
+    <title>How it works — Occulter</title>
+
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Occulter" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="How it works — Occulter" />
+    <meta
+      property="og:description"
+      content="Four-step local workflow: paste, tag, consult your AI, restore."
+    />
+    <meta name="twitter:card" content="summary" />
+
+    <script type="module" src="/src/tutoriel.ts"></script>
+  </head>
+  <body class="page-doc">
+    <a class="skip-link" href="#content">Skip to main content</a>
+
+    <header class="masthead">
+      <div class="masthead__identity">
+        <img
+          class="rita"
+          src="./assets/rita/Rita_censured.webp"
+          alt=""
+          aria-hidden="true"
+          width="44"
+          height="44"
+        />
+        <div>
+          <p class="masthead__title">Occulter</p>
+          <p class="masthead__tagline">How it works</p>
+        </div>
+      </div>
+      <nav class="masthead__tools" aria-label="Navigation">
+        <a class="btn btn--small" href="./tutoriel.html" hreflang="fr" lang="fr">FR</a>
+        <a class="btn btn--small" href="./how-it-works.html" aria-current="page">EN</a>
+        <a class="btn btn--small btn--primary" href="./index.html?lang=en">Open tool</a>
+      </nav>
+    </header>
+
+    <main class="doc" id="content">
+      <h1>Anonymize text before pasting it into an AI</h1>
+
+      <p class="doc__lede">
+        Need help from a language model on a document containing names,
+        addresses, or an IBAN? Occulter replaces sensitive values with numbered
+        placeholders before you copy the prompt, then restores your original
+        values in the reply. Everything runs inside your browser: nothing is
+        sent anywhere, and you can verify it yourself.
+      </p>
+
+      <p class="note note--warning">
+        Occulter is a <strong>prompt-hygiene tool</strong> designed to reduce
+        residual risk before pasting into an AI tool. It is neither an
+        infallible solution nor a substitute for a DLP or corporate security
+        policy: final human review remains essential.
+      </p>
+
+      <h2>The workflow takes four steps</h2>
+
+      <p>
+        The main workspace shows two panels because only two steps happen here.
+        The third step happens elsewhere — in your AI assistant — and keeping it
+        in mind explains the whole design.
+      </p>
+
+      <ol class="doc__steps">
+        <li>
+          <h3>Paste your text</h3>
+          <p>
+            Into the “Source text” field. Nothing is scanned until you ask for
+            it, and the text is never saved: reload the page and the field is
+            empty.
+          </p>
+        </li>
+        <li>
+          <h3>Tag what must stay private</h3>
+          <p>
+            Select a value in the text, pick its category, and add it to the
+            registry. It becomes a numbered token —
+            <code>[PERSON_1]</code>, <code>[IBAN_1]</code> — and every
+            occurrence is replaced at once.
+          </p>
+          <p>
+            The “Scan (local)” button proposes candidates, but
+            <strong>it only scans patterns with verifiable structure or checksums</strong>:
+            e-mail addresses, phone numbers, IBANs, IPv4 addresses, and URLs
+            (French national IDs are disabled in English mode). It never guesses
+            person names, company names, or street addresses — those have no
+            checksum, and guessing them would mostly create false alarms. Tag
+            them manually.
+          </p>
+          <p class="note note--warning">
+            “No candidates detected” never means “nothing left to anonymize”.
+          </p>
+        </li>
+        <li>
+          <h3>Use your AI assistant</h3>
+          <p>
+            “Copy for AI” places the anonymized text into your clipboard. Paste
+            it wherever you like, ask your question, and copy the reply.
+            Occulter never touches that step and does not know which model you
+            use.
+          </p>
+          <p class="note note--warning">
+            <strong>Keep this tab open.</strong> Temporary tokens live in this
+            tab only and are cleared by the browser when the tab closes. Without
+            them, placeholders in the AI reply can no longer be restored. For
+            longer workflows, save entries as favorites — favorites survive
+            closing the tab (and can be encrypted with a passphrase).
+          </p>
+        </li>
+        <li>
+          <h3>Paste the reply, get your values back</h3>
+          <p>
+            Into the “AI reply” field. Tokens turn back into your original
+            values. The engine tolerates common model drift — changed casing,
+            extra spaces, Markdown escapes, or bold formatting around a token.
+          </p>
+          <p>
+            An unrecognized token is <em>never</em> silently substituted: it is
+            counted, highlighted, and you decide how to resolve it.
+          </p>
+        </li>
+      </ol>
+
+      <h2>Why “local” is not just a claim</h2>
+
+      <p>
+        The application cannot emit outbound network requests, and that is not a
+        promise: the page is served with a Content Security Policy declaring
+        <code>connect-src 'none'</code>. Outbound calls are blocked by the
+        browser itself, not by good intentions in code.
+      </p>
+      <p>
+        The “Audit F12” drawer explains how to verify this in your browser’s
+        Network tab. You can also disconnect from the internet: everything keeps
+        working offline.
+      </p>
+      <p>
+        Initial delivery of static page files naturally passes through a hosting
+        provider, which logs standard technical metadata — IP address,
+        timestamp, requested asset. None of the text you type ever appears
+        there, because nothing is transmitted.
+      </p>
+
+      <h2>What Occulter stores, and where</h2>
+
+      <ul class="doc__list">
+        <li>
+          <strong>Temporary tokens</strong> live in <code>sessionStorage</code>
+          and disappear when the tab closes.
+        </li>
+        <li>
+          <strong>Favorites</strong> persist across sessions in
+          <code>localStorage</code>, either in plaintext or encrypted with a
+          passphrase only you know (AES-GCM 256, PBKDF2 600,000 iterations).
+        </li>
+        <li>
+          <strong>Organization references</strong> (CISO Space) remain encrypted
+          at rest; the decryption key lives in RAM only.
+        </li>
+        <li>
+          <strong>Nothing is written on page load.</strong> Browser storage is
+          only touched after an explicit user action — which is why no cookie
+          banner is needed.
+        </li>
+      </ul>
+
+      <p class="doc__cta">
+        <a class="btn btn--primary" href="./index.html?lang=en#exemple">
+          Try with a sample text
+        </a>
+        <a class="btn" href="./index.html?lang=en">Open tool with a blank workspace</a>
+      </p>
+    </main>
+
+    <footer class="colophon">
+      <span>
+        100% local processing — prompt-hygiene tool (not infallible).
+        Open-source Apache&nbsp;2.0:
+        <code>github.com/exargun/occulter-ai</code>
+      </span>
+      <nav aria-label="Footer">
+        <div class="colophon__links">
+          <a class="btn btn--small" href="./rssi.html?lang=en">CISO Space</a>
+          <a class="btn btn--small" href="./index.html?lang=en#mentions">Legal &amp; Privacy</a>
+          <a class="btn btn--small" href="./index.html?lang=en">Back to tool</a>
+        </div>
+      </nav>
+    </footer>
+  </body>
+</html>

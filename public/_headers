@@ -50,5 +50,8 @@
 /tutoriel.html
   Cache-Control: public, max-age=0, must-revalidate
 
+/how-it-works.html
+  Cache-Control: public, max-age=0, must-revalidate
+
 /rssi.html
   Cache-Control: public, max-age=0, must-revalidate

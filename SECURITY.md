@@ -1,6 +1,12 @@
-# Politique de sécurité — Occulter
+# Politique de sécurité / Security Policy — Occulter
 
-## Signaler une vulnérabilité
+[Français](#français) · [English](#english)
+
+---
+
+## Français
+
+### Signaler une vulnérabilité
 
 Si vous découvrez une faille de sécurité (contournement de CSP, fuite réseau,
 faille XSS, défaut cryptographique ou fuite de données locales), **ne publiez pas
@@ -11,9 +17,7 @@ d'issue publique** avant coordination.
   impact estimé et preuve de concept si applicable.
 - **Accusé de réception visé** : sous 72 heures.
 
----
-
-## Garanties de sécurité vérifiables
+### Garanties de sécurité vérifiables
 
 Occulter est conçu pour résister à un audit direct dans les outils de
 développement (`F12`) :
@@ -38,9 +42,7 @@ développement (`F12`) :
    (`new WebSocket`, `new EventSource`, `new RTCPeerConnection`, `window.open`,
    `importScripts`) apparaît dans `dist/`.
 
----
-
-## Modèle de menace et limites assumées
+### Modèle de menace et limites assumées
 
 - **Hors périmètre** : un poste déjà compromis, une extension navigateur
   malveillante ayant accès au DOM, ou un utilisateur autorisé qui inspecte la
@@ -50,3 +52,53 @@ développement (`F12`) :
   toute primitive WebRTC dans le livrable (`scripts/verify-dist.ts`).
 - **Aide à la conformité** : un outil côté client ne remplace pas une politique
   DLP ni une relecture humaine avant envoi vers une IA tierce.
+
+---
+
+## English
+
+### Reporting a vulnerability
+
+If you discover a security vulnerability (CSP bypass, network leak, XSS,
+cryptographic flaw, or unintended local data persistence), **please do not open
+a public issue** before coordinated disclosure.
+
+- **Contact**: `my.rooster.fr@gmail.com` (subject: `[SECURITY] Occulter — ...`)
+- **Helpful details**: affected version or commit, reproduction steps, estimated
+  impact, and proof of concept if applicable.
+- **Target acknowledgement**: within 72 hours.
+
+### Verifiable security guarantees
+
+Occulter is engineered to withstand direct inspection in browser Developer Tools
+(`F12`):
+
+1. **Zero outbound network requests**: `Content-Security-Policy` enforces
+   `connect-src 'none'`, `object-src 'none'`, `frame-ancestors 'none'`,
+   `base-uri 'none'`, and `form-action 'none'` (single source of truth in
+   `security/http-headers.ts`).
+2. **Zero `innerHTML`, zero `eval`, zero inline styles**: DOM construction uses
+   `createElement` / `createTextNode` only, enforced by ESLint.
+3. **Zero npm dependencies in `src/core/`**: pure strict TypeScript built solely
+   on native browser Web APIs (`Web Crypto`, `DOMParser`, `Storage`).
+4. **Native Web Crypto encryption**:
+   - Favorites vault: AES-GCM 256-bit, fresh 12-byte random IV per write,
+     PBKDF2-HMAC-SHA-256 at 600,000 iterations, non-extractable `CryptoKey`
+     kept in RAM only.
+   - CISO reference: AES-GCM 256-bit with header bound as AAD (256-bit random
+     readable base-32 key by default, or PBKDF2 600,000-iteration passphrase).
+5. **Automated post-build verification** (`npm run verify:dist`): the build
+   fails if any external URL (`http://` / `https://`) or egress primitive
+   (`new WebSocket`, `new EventSource`, `new RTCPeerConnection`, `window.open`,
+   `importScripts`) appears anywhere in `dist/`.
+
+### Threat model and assumed limitations
+
+- **Out of scope**: an already-compromised endpoint, a malicious browser
+  extension with DOM access, or an authorized user inspecting RAM via `F12`
+  after entering their own key.
+- **WebRTC**: no CSP directive currently implemented by browsers blocks
+  `RTCPeerConnection`. The guarantee relies on the verified absence of any
+  WebRTC primitive in the built bundle (`scripts/verify-dist.ts`).
+- **Prompt-hygiene aid**: a client-side tool does not replace a corporate DLP,
+  an AI governance policy, or final human review before sending text to an AI.
