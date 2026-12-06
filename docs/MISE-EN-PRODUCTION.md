@@ -102,7 +102,7 @@ La recette est à rejouer **sur l'hébergement réel**, en particulier :
 npm ci && npm run verify && npm run verify:release
 ```
 
-Doit donner : lint 0, typecheck 0, 549 tests verts, audit 0 vulnérabilité,
+Doit donner : lint 0, typecheck 0, 550 tests verts, audit 0 vulnérabilité,
 build, `verify-dist OK` et `verify-release OK`. Note CSP : `script-src` autorise
 `'self' 'wasm-unsafe-eval'` pour compiler le runtime WASM/WebGPU du NER et du
 Tiny OCR locaux optionnels, sans jamais autoriser `eval()` JS (`'unsafe-eval'`

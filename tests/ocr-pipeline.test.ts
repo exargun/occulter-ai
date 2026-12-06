@@ -16,7 +16,12 @@ import {
 } from '../src/ocr/dbnet-postprocess.ts';
 import { pdfItemsToDocumentPage } from '../src/ocr/pdf-extractor.ts';
 import { flattenDocument } from '../src/core/document-model.ts';
-import type { DocumentImportResult, OcrEngine, OcrEngineStatus } from '../src/ocr/ocr-engine.ts';
+import {
+  parseOptionalOcrConfig,
+  type DocumentImportResult,
+  type OcrEngine,
+  type OcrEngineStatus,
+} from '../src/ocr/ocr-engine.ts';
 import { Persistence } from '../src/core/storage.ts';
 import { AppController } from '../src/ui/app-controller.ts';
 import { AppView } from '../src/ui/app-view.ts';
@@ -63,6 +68,26 @@ describe('ocr/catalog — inspection de dossier local', () => {
     expect(inspected.ok).toBe(true);
     expect(inspected.profileId).toBe('ppocrv5-latin');
     expect(inspected.detFile?.name).toBe('inference.onnx');
+  });
+
+  it('parse config.json personnalise (DSI) pour le nom, les dimensions et le backend', () => {
+    const parsed = parseOptionalOcrConfig(
+      JSON.stringify({
+        name: '  OCR Interne Factures\u0007  ',
+        H: 48,
+        time_stride: 8,
+        preferred_backend: 'webgpu',
+      }),
+    );
+    expect(parsed).toStrictEqual({
+      recHeight: 48,
+      timeStride: 8,
+      modelName: 'OCR Interne Factures',
+      preferredBackend: 'webgpu',
+    });
+
+    expect(parseOptionalOcrConfig('{"H":999,"time_stride":0,"preferred_backend":"cuda"}')).toStrictEqual({});
+    expect(parseOptionalOcrConfig('not-json')).toStrictEqual({});
   });
 });
 
@@ -258,6 +283,8 @@ describe('ocr — intégration UI (Document / OCR, modale Tiny OCR, Remplacer/Aj
 
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog?.textContent).toContain('SumoOCR tiny');
+    expect(dialog?.textContent).toContain('Avertissement OCR');
+    expect(dialog?.textContent).toContain('DBNet + CTC');
     expect(dialog?.textContent).not.toMatch(/https?:\/\//u);
 
     const axeRes = await axe.run(document.body, { resultTypes: ['violations'] });

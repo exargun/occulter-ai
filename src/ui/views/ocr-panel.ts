@@ -154,8 +154,14 @@ export class OcrPanelView {
     if (status.phase === 'loading') {
       this.#configButton.textContent = tr(locale, 'Tiny OCR : chargement…', 'Tiny OCR: loading…');
     } else if (status.phase === 'ready') {
-      const tag = status.profileId === 'ppocrv5-latin' ? 'PP-OCRv5' : 'SumoOCR';
-      this.#configButton.textContent = `Tiny OCR : ${tag}`;
+      const builtInTag = status.profileId === 'ppocrv5-latin' ? 'PP-OCRv5' : 'SumoOCR';
+      const custom =
+        status.modelName !== null &&
+        !status.modelName.startsWith('SumoOCR') &&
+        !status.modelName.startsWith('PP-OCRv5')
+          ? status.modelName.slice(0, 24)
+          : builtInTag;
+      this.#configButton.textContent = `Tiny OCR : ${custom}`;
     } else if (status.phase === 'error') {
       this.#configButton.textContent = tr(locale, 'Tiny OCR : erreur', 'Tiny OCR: error');
     } else {
@@ -176,13 +182,13 @@ export class OcrPanelView {
     this.#statusLine.textContent = ready
       ? tr(
           locale,
-          `PDF natif + Tiny OCR prêts (100 % local${hwTag}). Déposez un PDF ou une image.`,
-          `Native PDF + Tiny OCR ready (100% local${hwTag}). Drop a PDF or image.`,
+          `PDF natif + Tiny OCR prêts (100 % local${hwTag}). La précision sur scans dépend du modèle OCR choisi — relisez toujours le texte extrait.`,
+          `Native PDF + Tiny OCR ready (100% local${hwTag}). Scan accuracy depends on the selected OCR model — always review extracted text.`,
         )
       : tr(
           locale,
-          `PDF natif prêt sans modèle (100 % local${hwTag}). Liez Tiny OCR (1,8 Mo) pour les scans et images.`,
-          `Native PDF ready with zero model (100% local${hwTag}). Link Tiny OCR (1.8 MB) for scans & images.`,
+          `PDF natif prêt sans modèle (100 % local${hwTag}). Liez Tiny OCR (1,8 Mo ou modèle ONNX DSI) pour les scans et images.`,
+          `Native PDF ready with zero model (100% local${hwTag}). Link Tiny OCR (1.8 MB or custom IT ONNX model) for scans & images.`,
         );
   }
 
@@ -325,6 +331,16 @@ export class OcrPanelView {
           locale,
           `— limité aux ${String(result.processedPages)} premières pages sur ${String(result.totalPages)}.`,
           `— limited to the first ${String(result.processedPages)} of ${String(result.totalPages)} pages.`,
+        ),
+      );
+    }
+
+    if (result.ocrPages > 0 || result.kind === 'image') {
+      parts.push(
+        tr(
+          locale,
+          '— Relisez le texte extrait (la précision dépend du modèle OCR et du scan).',
+          '— Review extracted text (accuracy depends on the OCR model and scan quality).',
         ),
       );
     }

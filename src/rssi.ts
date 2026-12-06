@@ -95,6 +95,9 @@ const RSSI_EN_STATIC: Readonly<Record<string, string>> = {
     '  npm run reference:seal -- source-clear.json reference-encrypted.json --phrase',
   keyNote:
     'Key distribution: never pass the key inside a URL (neither query string nor hash). Distribute the encrypted file on one channel (intranet, share, email) and the key on a separate channel (team password manager).',
+  h3OcrModels: 'IT-supplied local OCR models (ONNX)',
+  ocrModelsBody:
+    'The OCR profiles listed in the UI (SumoOCR tiny and PP-OCRv5 Mobile Latin) are ready-to-use Apache 2.0 recommendations, but any DBNet + CTC compatible ONNX model (other languages or an internally fine-tuned domain model) can be distributed to workstations as a local folder (det.onnx, rec.onnx, dict.txt or rec.classes.json, plus an optional config.json specifying name, H, time_stride, and preferred_backend). OCR accuracy depends directly on the chosen model and scan quality: human review remains required before sending text to an AI.',
   h2Lifecycle: '3. Reference lifecycle',
   lifeLi1:
     'Issuance and expiry (emisLe / valideJusquau): every file carries an issuance date and an expiration date. Past valideJusquau, the app explicitly warns that the reference is expired and prompts the user to import the new version.',

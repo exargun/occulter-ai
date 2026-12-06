@@ -179,6 +179,23 @@ OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
         (gestionnaire de mots de passe d’équipe).
       </p>
 
+      <h3 data-i18n="h3OcrModels">Modèles OCR locaux fournis par la DSI (ONNX)</h3>
+
+      <p data-i18n="ocrModelsBody">
+        Les profils OCR proposés dans l’interface (SumoOCR tiny et PP-OCRv5
+        Mobile Latin) sont des recommandations Apache&nbsp;2.0 prêtes à
+        l’emploi, mais <strong>tout modèle ONNX compatible DBNet&nbsp;+&nbsp;CTC</strong>
+        (autres langues ou modèle interne fine-tuné sur vos documents métier)
+        peut être distribué aux postes sous forme de dossier local
+        (<code>det.onnx</code>, <code>rec.onnx</code>, <code>dict.txt</code> ou
+        <code>rec.classes.json</code>, plus un <code>config.json</code>
+        optionnel précisant <code>name</code>, <code>H</code>,
+        <code>time_stride</code> et <code>preferred_backend</code>). La
+        performance de l’OCR dépend directement du modèle retenu et de la
+        qualité des scans&nbsp;: une relecture humaine reste toujours requise
+        avant envoi vers une IA.
+      </p>
+
       <h2 data-i18n="h2Lifecycle">3. Cycle de vie d’un référentiel</h2>
 
       <ul class="doc__list">

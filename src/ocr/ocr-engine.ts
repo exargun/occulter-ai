@@ -102,12 +102,14 @@ interface CachedOcrMeta {
   readonly totalBytes: number;
 }
 
-interface ParsedOcrConfig {
+export interface ParsedOcrConfig {
   readonly recHeight?: number;
   readonly timeStride?: number;
+  readonly modelName?: string;
+  readonly preferredBackend?: 'wasm' | 'webgpu';
 }
 
-function parseOptionalConfig(raw: string | null): ParsedOcrConfig {
+export function parseOptionalOcrConfig(raw: string | null): ParsedOcrConfig {
   if (raw === null) return {};
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -119,9 +121,17 @@ function parseOptionalConfig(raw: string | null): ParsedOcrConfig {
       typeof rec['time_stride'] === 'number' && rec['time_stride'] >= 1 && rec['time_stride'] <= 32
         ? rec['time_stride']
         : undefined;
+    const rawName = typeof rec['name'] === 'string' ? rec['name'].replace(/\p{Cc}/gu, '').trim() : '';
+    const modelName = rawName !== '' ? rawName.slice(0, 64) : undefined;
+    const preferredBackend =
+      rec['preferred_backend'] === 'wasm' || rec['preferred_backend'] === 'webgpu'
+        ? rec['preferred_backend']
+        : undefined;
     return {
       ...(recHeight !== undefined ? { recHeight } : {}),
       ...(timeStride !== undefined ? { timeStride } : {}),
+      ...(modelName !== undefined ? { modelName } : {}),
+      ...(preferredBackend !== undefined ? { preferredBackend } : {}),
     };
   } catch {
     return {};
@@ -326,9 +336,11 @@ export class BrowserOcrEngine implements OcrEngine {
         throw new Error(`Binaire WASM introuvable (${OCR_WASM_FILENAME}).`);
       }
 
-      const parsedConfig = parseOptionalConfig(configText);
+      const parsedConfig = parseOptionalOcrConfig(configText);
       const recHeight = parsedConfig.recHeight ?? profile.recHeight;
       const timeStride = parsedConfig.timeStride ?? profile.timeStride;
+      const modelName = parsedConfig.modelName ?? profile.name;
+      const preferredBackend = parsedConfig.preferredBackend ?? profile.preferredBackend;
       const charset = parseOcrCharset(charsetText, inspected.charsetFile.name);
 
       let cachedInOpfs = false;
@@ -337,11 +349,11 @@ export class BrowserOcrEngine implements OcrEngine {
         if (cache !== null) {
           const meta: CachedOcrMeta = {
             profileId,
-            modelName: profile.name,
+            modelName,
             charsetFileName: inspected.charsetFile.name,
             recHeight,
             timeStride,
-            preferredBackend: profile.preferredBackend,
+            preferredBackend,
             totalBytes: inspected.totalBytes,
           };
           const writes: Promise<void>[] = [
@@ -372,7 +384,7 @@ export class BrowserOcrEngine implements OcrEngine {
           charset,
           recHeight,
           timeStride,
-          preferredBackend: profile.preferredBackend,
+          preferredBackend,
           wasmBuffer: wasmTransfer,
         },
         [detTransfer, recTransfer, wasmTransfer],
@@ -381,7 +393,7 @@ export class BrowserOcrEngine implements OcrEngine {
       this.#setStatus({
         phase: 'ready',
         profileId,
-        modelName: profile.name,
+        modelName,
         backend: loaded.backend,
         charsetSize: loaded.charsetSize,
         cachedInOpfs,
