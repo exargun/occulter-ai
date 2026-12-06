@@ -52,7 +52,9 @@ export const FR_ONLY_DETECTOR_KINDS: ReadonlySet<DetectorKind> = new Set<Detecto
   'NIR',
 ]);
 
-export interface Suggestion {
+export type SuggestionKind = DetectorKind | 'NER';
+
+export interface HeuristicSuggestion {
   readonly kind: DetectorKind;
   /** Borne de debut, incluse, dans le texte analyse. */
   readonly start: number;
@@ -65,6 +67,21 @@ export interface Suggestion {
   /** 'high' si un controle arithmetique a valide la valeur, 'medium' sinon. */
   readonly confidence: 'high' | 'medium';
 }
+
+export interface NerSuggestion {
+  readonly kind: 'NER';
+  readonly start: number;
+  readonly end: number;
+  readonly value: string;
+  readonly category: Category;
+  readonly confidence: 'high' | 'medium';
+  /** Score numerique (0..1) issu du modele NER local. */
+  readonly score: number;
+  /** Etiquette brute du modele NER (ex. PER, ORG, STREET_ADDRESS). */
+  readonly nerLabel?: string;
+}
+
+export type Suggestion = HeuristicSuggestion | NerSuggestion;
 
 /** Categorie de balise proposee par defaut pour chaque type detecte (FR). */
 const CATEGORY_BY_KIND: Readonly<Record<DetectorKind, Category>> = {
@@ -625,7 +642,7 @@ export interface DetectOptions {
 }
 
 /** Detecte tous les candidats, tries par `start`, sans chevauchement. */
-export function detectAll(text: string, options: DetectOptions = {}): Suggestion[] {
+export function detectAll(text: string, options: DetectOptions = {}): HeuristicSuggestion[] {
   const locale: Locale = options.locale ?? 'fr';
   // Les espaces exotiques sont ramenes a l'espace simple SANS changer la
   // longueur : les offsets rendus sont donc ceux du texte d'origine, et

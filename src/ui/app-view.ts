@@ -26,7 +26,12 @@ import {
 import { copyToClipboard, overwriteClipboard } from '../core/clipboard-payload.ts';
 import { REPOSITORY_PATH } from '../config/legal.ts';
 import type { Persistence } from '../core/storage.ts';
-import { probeCapabilities, describeCapabilities, type HardwareCapabilities } from '../ocr/capabilities.ts';
+import { probeCapabilities, type HardwareCapabilities } from '../ocr/capabilities.ts';
+import { BrowserNerEngine, type NerEngine } from '../ner/ner-engine.ts';
+import { buildNerModal } from './views/ner-modal.ts';
+import { BrowserOcrEngine, type OcrEngine } from '../ocr/ocr-engine.ts';
+import { OcrPanelView } from './views/ocr-panel.ts';
+import { buildOcrModal } from './views/ocr-modal.ts';
 
 const RITA = {
   default: 'assets/rita/Rita_censured.webp',
@@ -52,6 +57,8 @@ export interface AppViewOptions {
   readonly persistence: Persistence;
   readonly network: NetworkAudit;
   readonly root: Document;
+  readonly ner?: NerEngine;
+  readonly ocr?: OcrEngine;
 }
 
 export class AppView {
@@ -68,12 +75,15 @@ export class AppView {
   readonly #app: AppController;
   readonly #persistence: Persistence;
   readonly #network: NetworkAudit;
+  readonly #ner: NerEngine;
+  readonly #ocr: OcrEngine;
   readonly #announcer: Announcer;
   readonly #modals: ModalHost;
 
   readonly #zoneSource: ZoneSourceView;
   readonly #zoneRestore: ZoneRestoreView;
   readonly #registryPanel: RegistryPanelView;
+  readonly #ocrPanel: OcrPanelView;
 
   readonly #ritaImages: Readonly<Record<keyof typeof RITA, HTMLImageElement>> = {
     default: ritaImage('default'),
@@ -88,16 +98,6 @@ export class AppView {
   readonly #langGroup: HTMLElement;
   readonly #purgeButton: HTMLButtonElement;
   readonly #auditButton: HTMLButtonElement;
-  readonly #ocrTitle = el('h2', {
-    class: 'panel__title',
-    text: 'Document / OCR',
-    attrs: { id: 'ocr-title' },
-  });
-  readonly #ocrStatus = el('p', { class: 'muted' });
-  readonly #ocrNote = el('p', {
-    class: 'muted',
-    text: 'La reconnaissance de texte s’exécutera localement, dans ce navigateur. Aucun document ne sera téléversé.',
-  });
   readonly #colophonLead = document.createTextNode(
     'Traitement local — outil d’hygiène de prompt (non infaillible). Open-source Apache 2.0 : ',
   );
@@ -116,6 +116,8 @@ export class AppView {
     this.#app = options.app;
     this.#persistence = options.persistence;
     this.#network = options.network;
+    this.#ner = options.ner ?? new BrowserNerEngine();
+    this.#ocr = options.ocr ?? new BrowserOcrEngine();
 
     const required = (id: string): HTMLElement => {
       const node = doc.getElementById(id);
@@ -157,7 +159,7 @@ export class AppView {
     this.#langFrButton = button('FR', {
       class: 'btn btn--small',
       pressed: true,
-      label: 'Passer l’interface en français',
+      label: 'FR — Passer l’interface en français',
       onClick: () => {
         this.#setLocale('fr');
       },
@@ -165,7 +167,7 @@ export class AppView {
     this.#langEnButton = button('EN', {
       class: 'btn btn--small',
       pressed: false,
-      label: 'Switch interface to English',
+      label: 'EN — Switch interface to English',
       onClick: () => {
         this.#setLocale('en');
       },
@@ -269,6 +271,17 @@ export class AppView {
       announcer: this.#announcer,
       askText,
       confirm: (title, message, danger) => this.#modals.confirm(title, message, danger),
+      ner: this.#ner,
+      openNer: (opener) => {
+        this.#modals.show(
+          buildNerModal({
+            app: this.#app,
+            ner: this.#ner,
+            announcer: this.#announcer,
+          }),
+          opener,
+        );
+      },
     });
     this.#zoneRestore = new ZoneRestoreView({
       app: this.#app,
@@ -283,6 +296,26 @@ export class AppView {
       askPassphrase: (title, message, options) =>
         this.#modals.askPassphrase(title, message, options),
       askText,
+      askModal: (build) => this.#modals.ask(build),
+    });
+    this.#ocrPanel = new OcrPanelView({
+      app: this.#app,
+      ocr: this.#ocr,
+      announcer: this.#announcer,
+      openOcrModal: (opener) => {
+        this.#modals.show(
+          buildOcrModal({
+            app: this.#app,
+            ocr: this.#ocr,
+            announcer: this.#announcer,
+          }),
+          opener,
+        );
+      },
+      askModal: (build) => this.#modals.ask(build),
+      onAnalyzeExtracted: () => {
+        this.#zoneSource.runLocalAnalysis();
+      },
     });
 
     this.#buildMasthead(masthead);
@@ -293,11 +326,26 @@ export class AppView {
     this.#app.subscribe((snapshot) => {
       this.#update(snapshot);
     });
+    this.#ner.subscribe(() => {
+      this.#zoneSource.update(this.#app.snapshot());
+    });
     for (const event of ['online', 'offline'] as const) {
       globalThis.addEventListener(event, () => {
         this.#update(this.#app.snapshot());
       });
     }
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      if (!this.#zoneSource.root.isConnected) {
+        globalThis.removeEventListener('beforeunload', onBeforeUnload);
+        return;
+      }
+      const snap = this.#app.snapshot();
+      const hasTemporary = snap.entries.some((entry) => entry.scope === 'temporary');
+      if (hasTemporary && snap.llmText.trim() === '') {
+        event.preventDefault();
+      }
+    };
+    globalThis.addEventListener('beforeunload', onBeforeUnload);
     this.#installShortcuts(doc);
     void this.#probeHardware();
   }
@@ -329,14 +377,7 @@ export class AppView {
     this.#purgeButton.textContent = tr(locale, 'Purger la session', 'Purge session');
     this.#auditButton.textContent = 'Audit F12';
     this.#contrastButton.textContent = tr(locale, 'Contraste max', 'Max contrast');
-    this.#ocrNote.textContent = tr(
-      locale,
-      'La reconnaissance de texte s’exécutera localement, dans ce navigateur. Aucun document ne sera téléversé.',
-      'Optical character recognition will run locally inside this browser. No document will ever be uploaded.',
-    );
-    if (this.#capabilities !== null) {
-      this.#ocrStatus.textContent = describeCapabilities(this.#capabilities, locale);
-    }
+    this.#ocrPanel.setLocale(locale);
 
     this.#colophonLead.textContent = tr(
       locale,
@@ -364,7 +405,7 @@ export class AppView {
       'div',
       { class: 'aside__content', attrs: { id: 'aside-content' } },
       this.#registryPanel.root,
-      this.#buildOcrPanel(),
+      this.#ocrPanel.root,
     );
 
     host.append(this.#asideToggle, this.#asideRail, contenu);
@@ -459,20 +500,9 @@ export class AppView {
     );
   }
 
-  // -- Ancrage OCR (Lot 2) --------------------------------------------------
-
-  #buildOcrPanel(): HTMLElement {
-    return el(
-      'section',
-      { class: 'panel', attrs: { 'aria-labelledby': 'ocr-title' } },
-      el('div', { class: 'panel__head' }, this.#ocrTitle),
-      el('div', { class: 'panel__body' }, this.#ocrStatus, this.#ocrNote),
-    );
-  }
-
   async #probeHardware(): Promise<void> {
     this.#capabilities = await probeCapabilities();
-    this.#ocrStatus.textContent = describeCapabilities(this.#capabilities, this.#locale);
+    this.#ocrPanel.setCapabilities(this.#capabilities);
     this.#renderStatusbar(this.#app.snapshot());
   }
 
@@ -744,6 +774,7 @@ export class AppView {
     this.#zoneSource.update(snapshot);
     this.#zoneRestore.update(snapshot);
     this.#registryPanel.update(snapshot);
+    this.#ocrPanel.syncSourceEmpty(snapshot.sourceText.trim() === '');
     this.#updateAsideRail(snapshot);
     this.#renderStatusbar(snapshot);
 

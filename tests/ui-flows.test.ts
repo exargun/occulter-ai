@@ -372,57 +372,116 @@ describe('passe UX du 27 novembre 2026', () => {
   });
 
   describe('D5 — pas de contrôle actif sans prise', () => {
-    it('desactive analyser, copier et vider tant que le champ est vide', () => {
+    it('desactive analyser, copier et vider tant que le champ est vide et n’affiche pas de bouton exemple', () => {
       expect(byText('Analyser (local)')?.disabled).toBe(true);
       expect(byText('Copier pour IA')?.disabled).toBe(true);
-      expect(byText('Charger un exemple')?.disabled).toBe(false);
+      expect(byText('Vider le texte')?.disabled).toBe(true);
+      expect(byText('Charger un exemple')).toBeUndefined();
+      expect(byText('Load sample')).toBeUndefined();
     });
 
-    it('les reactive des qu’il y a du texte, et retire l’exemple', () => {
-      byText('Charger un exemple')?.click();
+    it('les reactive des qu’il y a du texte', () => {
+      const textarea = document.getElementById('source-input');
+      if (!(textarea instanceof HTMLTextAreaElement)) throw new Error('zone source absente');
+      textarea.value = 'Mon brouillon à anonymiser.';
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
 
-      expect(app.snapshot().sourceText.length).toBeGreaterThan(100);
+      expect(app.snapshot().sourceText).toBe('Mon brouillon à anonymiser.');
       expect(byText('Analyser (local)')?.disabled).toBe(false);
       expect(byText('Copier pour IA')?.disabled).toBe(false);
-      expect(byText('Charger un exemple')?.disabled).toBe(true);
-    });
-
-    it('desactive l’exemple des qu’un texte est en cours', () => {
-      const textarea = document.getElementById('source-input');
-      if (!(textarea instanceof HTMLTextAreaElement)) throw new Error('zone source absente');
-      textarea.value = 'Mon brouillon a moi.';
-      textarea.dispatchEvent(new Event('input', { bubbles: true }));
-
-      byText('Charger un exemple')?.click();
-
-      expect(byText('Charger un exemple')?.disabled).toBe(true);
-      expect(app.snapshot().sourceText).toBe('Mon brouillon a moi.');
-    });
-
-    /**
-     * La desactivation du bouton est la premiere barriere ; elle depend d'un
-     * rendu a jour. La garde dans le gestionnaire est la seconde, et elle
-     * doit tenir seule. On force donc le bouton a l'etat actif : sans cette
-     * epreuve, retirer la garde ne faisait tomber aucun test -- verifie le
-     * 27 novembre 2026.
-     */
-    it('l’exemple n’ecrase pas un texte en cours, meme bouton force actif', () => {
-      const textarea = document.getElementById('source-input');
-      if (!(textarea instanceof HTMLTextAreaElement)) throw new Error('zone source absente');
-      textarea.value = 'Mon brouillon a moi.';
-      textarea.dispatchEvent(new Event('input', { bubbles: true }));
-
-      const sample = byText('Charger un exemple');
-      if (sample === undefined) throw new Error('bouton d’exemple absent');
-      sample.disabled = false;
-      sample.click();
-
-      expect(app.snapshot().sourceText).toBe('Mon brouillon a moi.');
-    });
-
-    it('l’exemple ne balise rien : aucun compteur consomme', () => {
-      byText('Charger un exemple')?.click();
+      expect(byText('Vider le texte')?.disabled).toBe(false);
       expect(app.snapshot().entries).toHaveLength(0);
+    });
+
+    it('previsualise la consigne IA prefixee en mode Annote et Brut (vide ou rempli, FR et EN)', () => {
+      const checkbox = [...document.querySelectorAll('label.checkbox')]
+        .find((l) => l.textContent.includes('Préfixer la consigne IA'))
+        ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      expect(checkbox).toBeDefined();
+      if (checkbox === undefined || checkbox === null) throw new Error('case consigne IA absente');
+
+      const instructionBox = document.querySelector<HTMLElement>('.preview__instruction');
+      const previewContent = document.querySelector<HTMLElement>('.preview__content');
+      expect(instructionBox?.hidden).toBe(true);
+
+      // Cochee sur champ vide en mode Annote : l'encart affiche la consigne FR.
+      checkbox.checked = true;
+      checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(instructionBox?.hidden).toBe(false);
+      expect(instructionBox?.textContent).toContain('Consigne IA préfixée');
+      expect(instructionBox?.textContent).toContain('Conserve strictement les balises');
+
+      // En mode Brut sur champ vide : la consigne apparait dans l'apercu brut.
+      byText('Brut')?.click();
+      expect(instructionBox?.hidden).toBe(true);
+      expect(previewContent?.textContent).toContain('Conserve strictement les balises');
+
+      // Avec du texte saisi en mode Annote puis bascule EN : consigne anglaise affichee.
+      byText('Annoté')?.click();
+      const textarea = document.getElementById('source-input');
+      if (!(textarea instanceof HTMLTextAreaElement)) throw new Error('zone source absente');
+      textarea.value = 'Bonjour Alice.';
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(instructionBox?.hidden).toBe(false);
+      expect(previewContent?.textContent).toContain('Bonjour Alice.');
+
+      app.setPreferences({ locale: 'en' });
+      expect(instructionBox?.textContent).toContain('Prefixed AI instruction');
+      expect(instructionBox?.textContent).toContain('Strictly preserve all bracketed placeholders');
+
+      // Decochee : la previsualisation de la consigne disparait.
+      checkbox.checked = false;
+      checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(instructionBox?.hidden).toBe(true);
+    });
+
+    it('affiche un guide rapide 3 etapes a vide qui disparait des la saisie, et replie les options avancees par defaut', () => {
+      const guide = document.querySelector<HTMLElement>('.preview__guide');
+      const optionsBtn = document.querySelector<HTMLButtonElement>('[data-zone-options-toggle="true"]');
+      const optionsBar = document.getElementById('zone1-options');
+
+      expect(guide?.hidden).toBe(false);
+      expect(guide?.textContent).toContain('Prise en main rapide');
+      expect(guide?.querySelector('a')?.getAttribute('href')).toBe('./tutoriel.html');
+
+      // Options repliees par defaut, sans ecriture en stockage.
+      expect(optionsBtn?.getAttribute('aria-expanded')).toBe('false');
+      expect(optionsBar?.hidden).toBe(true);
+      expect(optionsBtn?.textContent).toBe('Options');
+
+      // Ouvrir les options avancees puis activer la consigne IA -> badge compteur visible.
+      optionsBtn?.click();
+      expect(optionsBtn?.getAttribute('aria-expanded')).toBe('true');
+      expect(optionsBar?.hidden).toBe(false);
+
+      app.setPreferences({ aiInstruction: true });
+      expect(optionsBtn?.textContent).toBe('Options (1)');
+
+      // Saisir un texte fait disparaitre le guide instantanement.
+      const textarea = document.getElementById('source-input');
+      if (!(textarea instanceof HTMLTextAreaElement)) throw new Error('zone source absente');
+      textarea.value = 'Texte réel.';
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(guide?.hidden).toBe(true);
+    });
+
+    it('declenche un filet beforeunload uniquement si des balises temporaires existent sans reponse IA collee', () => {
+      const fireBeforeUnload = (): boolean => {
+        const evt = new Event('beforeunload', { cancelable: true });
+        globalThis.dispatchEvent(evt);
+        return evt.defaultPrevented;
+      };
+
+      // Aucune balise -> pas d'alerte a la fermeture.
+      expect(fireBeforeUnload()).toBe(false);
+
+      // Balise temporaire + Zone 2 vide -> avertissement navigateur declenche.
+      app.addEntry({ value: 'Alice', category: 'PRENOM', scope: 'temporary' });
+      expect(fireBeforeUnload()).toBe(true);
+
+      // Reponse IA collee en Zone 2 -> plus d'avertissement.
+      app.setLlmText('Réponse avec [PRENOM_1].');
+      expect(fireBeforeUnload()).toBe(false);
     });
 
     it('desactive copier et vider en Zone 2 tant qu’aucune reponse n’est collee', () => {

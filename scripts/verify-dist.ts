@@ -21,6 +21,9 @@ const TEXT_EXT = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.map
 const ALLOWED_URL_PREFIXES = [
   'http://www.w3.org/',
   'https://www.w3.org/',
+  'http://ns.adobe.com/',
+  'http://www.xfa.org/',
+  'http://purl.org/dc/',
 ];
 
 const RITA_SPRITES = [

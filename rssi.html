@@ -44,6 +44,7 @@
         </div>
       </div>
       <nav class="masthead__tools" aria-label="Navigation">
+        <a class="btn btn--small" href="#checklist-audit" data-i18n="navAudit">Checklist 5 min</a>
         <a class="btn btn--small" href="./tutoriel.html" data-i18n="navTutorial" data-tutorial-href="true">Comment ça marche</a>
         <a class="btn btn--small btn--primary" href="./index.html" data-i18n="navTool" data-localize-href="./index.html">Ouvrir l’outil</a>
       </nav>
@@ -178,6 +179,23 @@ OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
         (gestionnaire de mots de passe d’équipe).
       </p>
 
+      <h3 data-i18n="h3OcrModels">Modèles OCR locaux fournis par la DSI (ONNX)</h3>
+
+      <p data-i18n="ocrModelsBody">
+        Les profils OCR proposés dans l’interface (SumoOCR tiny et PP-OCRv5
+        Mobile Latin) sont des recommandations Apache&nbsp;2.0 prêtes à
+        l’emploi, mais <strong>tout modèle ONNX compatible DBNet&nbsp;+&nbsp;CTC</strong>
+        (autres langues ou modèle interne fine-tuné sur vos documents métier)
+        peut être distribué aux postes sous forme de dossier local
+        (<code>det.onnx</code>, <code>rec.onnx</code>, <code>dict.txt</code> ou
+        <code>rec.classes.json</code>, plus un <code>config.json</code>
+        optionnel précisant <code>name</code>, <code>H</code>,
+        <code>time_stride</code> et <code>preferred_backend</code>). La
+        performance de l’OCR dépend directement du modèle retenu et de la
+        qualité des scans&nbsp;: une relecture humaine reste toujours requise
+        avant envoi vers une IA.
+      </p>
+
       <h2 data-i18n="h2Lifecycle">3. Cycle de vie d’un référentiel</h2>
 
       <ul class="doc__list">
@@ -205,7 +223,7 @@ OCCULTER_REFERENCE_PASSPHRASE="votre-phrase-robuste" \
         </li>
       </ul>
 
-      <h2 data-i18n="h2Audit">4. Auditer Occulter en 5 minutes (checklist RSSI)</h2>
+      <h2 id="checklist-audit" data-i18n="h2Audit">4. Auditer Occulter en 5 minutes (checklist RSSI)</h2>
 
       <p data-i18n="auditIntro">
         Aucune promesse n’a besoin d’être crue sur parole&nbsp;: quatre contrôles

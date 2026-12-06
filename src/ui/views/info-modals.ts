@@ -85,6 +85,20 @@ export function auditModalBody(input: AuditModalInput): Node[] {
         ),
       ),
     ),
+    el(
+      'p',
+      { class: 'note' },
+      tr(locale, 'Pour les équipes sécurité : ', 'For security teams: '),
+      el('a', {
+        text: tr(locale, 'checklist d’audit en 5 minutes (Espace RSSI)', '5-minute audit checklist (CISO Space)'),
+        attrs: {
+          href: locale === 'en' ? './rssi.html?lang=en#checklist-audit' : './rssi.html#checklist-audit',
+        },
+      }),
+      ' · ',
+      tr(locale, 'Code source Apache 2.0 : ', 'Open-source Apache 2.0: '),
+      el('code', { text: REPOSITORY_PATH }),
+    ),
   );
 
   if (dev) {
