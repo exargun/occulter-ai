@@ -202,6 +202,9 @@ describe('i18n — page statique anglaise how-it-works.html', () => {
     expect(HOW_HTML).toContain('href="./index.html?lang=en#exemple"');
     expect(HOW_HTML).toContain('href="./rssi.html?lang=en"');
     expect(HOW_HTML).toContain('href="./tutoriel.html"');
+
+    const mainEntry = readFileSync('src/main.ts', 'utf8');
+    expect(mainEntry).toContain('setSourceText(SAMPLE_TEXT_EN)');
   });
 
   it('ne presente aucune violation WCAG 2.2 AA sous axe-core', async () => {

@@ -1,5 +1,5 @@
 /**
- * Texte de demonstration charge par « Charger un exemple ».
+ * Texte de demonstration charge depuis « Comment ca marche » (`#exemple`).
  *
  * Un visiteur sans texte sous la main arrive sur un champ vide et repart :
  * c'est le premier frein a l'essai, releve dans la passe UX du 27 novembre

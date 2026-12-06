@@ -28,10 +28,12 @@
  * additif.
  */
 
-/** Directives CSP du Lot 1, dans l'ordre de serialisation. */
+/** Directives CSP, dans l'ordre de serialisation. */
 export const CSP_DIRECTIVES: readonly (readonly [string, string])[] = [
   ['default-src', "'self'"],
-  ['script-src', "'self'"],
+  // `'wasm-unsafe-eval'` autorise uniquement la compilation WebAssembly locale
+  // (NER ONNX Runtime WebGPU/WASM). JS `eval()` et `new Function()` restent bloques.
+  ['script-src', "'self' 'wasm-unsafe-eval'"],
   ['worker-src', "'self'"],
   ['style-src', "'self'"],
   ['img-src', "'self' data: blob:"],

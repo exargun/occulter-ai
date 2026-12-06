@@ -108,6 +108,7 @@ export class ZoneRestoreView {
     this.#resolveOrphan = deps.resolveOrphan;
 
     this.#previewToggle = button('Aperçu', {
+      class: 'btn btn--small',
       pressed: true,
       onClick: () => {
         const next = !this.#app.snapshot().prefs.previewOn;
@@ -130,7 +131,7 @@ export class ZoneRestoreView {
     });
 
     this.#copyButton = button('Copier le texte restauré', {
-      class: 'btn btn--primary',
+      class: 'btn btn--small btn--primary',
       onClick: () => {
         void this.#copy();
       },

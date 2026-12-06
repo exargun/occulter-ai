@@ -189,6 +189,8 @@ export interface UiPreferences {
   readonly maxContrast: boolean;
   readonly pasteMode: 'markdown' | 'plain';
   readonly locale: Locale;
+  /** NER local WebGPU/WASM (desactive par defaut, debrayable en un clic). */
+  readonly nerEnabled: boolean;
 }
 
 export const DEFAULT_PREFERENCES: UiPreferences = {
@@ -198,6 +200,7 @@ export const DEFAULT_PREFERENCES: UiPreferences = {
   maxContrast: false,
   pasteMode: 'markdown',
   locale: 'fr',
+  nerEnabled: false,
 };
 
 // -- Validation defensive ---------------------------------------------------
@@ -283,6 +286,7 @@ export function parsePreferences(value: unknown): UiPreferences {
     maxContrast: value['maxContrast'] === true,
     pasteMode: pasteMode === 'plain' || pasteMode === 'markdown' ? pasteMode : DEFAULT_PREFERENCES.pasteMode,
     locale: locale === 'en' || locale === 'fr' ? locale : DEFAULT_PREFERENCES.locale,
+    nerEnabled: value['nerEnabled'] === true,
   };
 }
 

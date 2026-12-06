@@ -506,6 +506,43 @@ export class AppController {
     return this.#suggestions;
   }
 
+  /**
+   * Fusionne des suggestions supplementaires (ex. NER local WebGPU/WASM) dans
+   * la liste courante, sans doublon avec le registre ni chevauchement sur les
+   * detections deterministes prioritaires. Ne modifie jamais le texte.
+   */
+  mergeExternalSuggestions(
+    extra: readonly Suggestion[],
+    expectedSourceText: string,
+  ): readonly Suggestion[] {
+    if (expectedSourceText !== this.#sourceText || extra.length === 0) {
+      return this.#suggestions;
+    }
+    const already = new Set(this.#registry.list().map((entry) => entry.value.toLocaleLowerCase()));
+    const current = [...this.#suggestions];
+    const seenValues = new Set(current.map((s) => s.value.trim().toLocaleLowerCase()));
+
+    const overlaps = (a: Suggestion, b: Suggestion): boolean =>
+      a.start < b.end && b.start < a.end;
+
+    let addedAny = false;
+    for (const candidate of extra) {
+      const key = candidate.value.trim().toLocaleLowerCase();
+      if (key === '' || already.has(key) || seenValues.has(key)) continue;
+      if (current.some((existing) => overlaps(existing, candidate))) continue;
+      seenValues.add(key);
+      current.push(candidate);
+      addedAny = true;
+    }
+
+    if (addedAny) {
+      current.sort((a, b) => a.start - b.start || b.end - a.end);
+      this.#suggestions = current;
+      this.#emit();
+    }
+    return this.#suggestions;
+  }
+
   acceptSuggestion(suggestion: Suggestion): void {
     this.#batch(() => {
       this.addEntry({ value: suggestion.value, category: suggestion.category });

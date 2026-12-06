@@ -16,9 +16,10 @@
  * reseau. Rien a hydrater, rien a ecrire : l'invariant 3 -- zero ecriture de
  * stockage au chargement -- y est vrai par construction, pas par precaution.
  *
- * Le bouton « Charger un exemple » de l'ecran principal n'est pas duplique
- * ici. La page renvoie vers `index.html#exemple`, et c'est l'application qui
- * charge le texte. `setSourceText` n'ecrit pas en stockage, verifie : elle
+ * L'ecran principal ne porte plus de bouton d'exemple : le pre-remplissage
+ * passe par les liens de cette page (et de `how-it-works.html`) vers
+ * `index.html#exemple` / `index.html?lang=en#exemple`, et c'est l'application
+ * qui charge le texte. `setSourceText` n'ecrit pas en stockage, verifie : elle
  * ne fait que poser la valeur et emettre.
  */
 

@@ -49,7 +49,7 @@ if (urlLocale !== null) {
  * en stockage. Le fragment est consomme par `replaceState`.
  */
 const cleanUrl = `${window.location.pathname}${window.location.search}`;
-if (window.location.hash === '#exemple') {
+if (window.location.hash === '#exemple' || window.location.hash === '#sample') {
   if (app.snapshot().prefs.locale === 'en') app.setSourceText(SAMPLE_TEXT_EN);
   else app.setSourceText(SAMPLE_TEXT);
   window.history.replaceState(null, '', cleanUrl);
