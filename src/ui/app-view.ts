@@ -313,6 +313,9 @@ export class AppView {
         );
       },
       askModal: (build) => this.#modals.ask(build),
+      onAnalyzeExtracted: () => {
+        this.#zoneSource.runLocalAnalysis();
+      },
     });
 
     this.#buildMasthead(masthead);
@@ -771,6 +774,7 @@ export class AppView {
     this.#zoneSource.update(snapshot);
     this.#zoneRestore.update(snapshot);
     this.#registryPanel.update(snapshot);
+    this.#ocrPanel.syncSourceEmpty(snapshot.sourceText.trim() === '');
     this.#updateAsideRail(snapshot);
     this.#renderStatusbar(snapshot);
 

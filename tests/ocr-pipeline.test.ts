@@ -235,7 +235,7 @@ describe('ocr — intégration UI (Document / OCR, modale Tiny OCR, Remplacer/Aj
           kind: 'pdf',
           fileName: file.name,
           document: { pages: [] },
-          text: 'Contrat signé par Mme Clotilde Vanneste.',
+          text: 'Contrat signé par Mme Clotilde Vanneste (clotilde@exemple.fr).',
           totalPages: 1,
           processedPages: 1,
           truncated: false,
@@ -305,7 +305,19 @@ describe('ocr — intégration UI (Document / OCR, modale Tiny OCR, Remplacer/Aj
 
     await new Promise((r) => setTimeout(r, 20));
     expect(importDocument).toHaveBeenCalledTimes(1);
-    expect(app.snapshot().sourceText).toBe('Contrat signé par Mme Clotilde Vanneste.');
+    expect(app.snapshot().sourceText).toBe(
+      'Contrat signé par Mme Clotilde Vanneste (clotilde@exemple.fr).',
+    );
+
+    // Le bouton direct « Analyser le texte extrait » apparait et declenche l'analyse locale en 1 clic.
+    const analyzeExtracted = document.querySelector<HTMLButtonElement>(
+      '[data-ocr-action="analyze-extracted"]',
+    );
+    expect(analyzeExtracted).not.toBeNull();
+    expect(analyzeExtracted?.hidden).toBe(false);
+    analyzeExtracted?.click();
+    expect(analyzeExtracted?.hidden).toBe(true);
+    expect(app.snapshot().suggestions.some((s) => s.value === 'clotilde@exemple.fr')).toBe(true);
 
     // Re-importer quand la Zone 1 contient deja du texte -> modale Remplacer / Ajouter.
     dispatchDrop(new File(['%PDF-1.4'], 'annexe.pdf', { type: 'application/pdf' }));
@@ -318,7 +330,9 @@ describe('ocr — intégration UI (Document / OCR, modale Tiny OCR, Remplacer/Aj
     appendBtn?.click();
 
     await new Promise((r) => setTimeout(r, 20));
-    expect(app.snapshot().sourceText).toContain('Contrat signé par Mme Clotilde Vanneste.');
+    expect(app.snapshot().sourceText).toContain(
+      'Contrat signé par Mme Clotilde Vanneste (clotilde@exemple.fr).',
+    );
     expect(app.snapshot().sourceText.split('Contrat signé').length).toBe(3);
   });
 });

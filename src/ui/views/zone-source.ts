@@ -644,6 +644,12 @@ export class ZoneSourceView {
     this.#textarea.focus();
   }
 
+  /** Lance l’analyse locale (déterministe + NER si actif) sur le texte source courant. */
+  runLocalAnalysis(): void {
+    if (this.#app.snapshot().sourceText.trim() === '') return;
+    this.#analyze();
+  }
+
   #analyze(): void {
     const snapshotBefore = this.#app.snapshot();
     const locale = snapshotBefore.prefs.locale;

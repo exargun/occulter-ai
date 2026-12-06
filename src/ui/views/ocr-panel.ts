@@ -23,6 +23,7 @@ export interface OcrPanelDeps {
   readonly announcer: Announcer;
   readonly openOcrModal: (opener: HTMLElement) => void;
   readonly askModal: <T>(build: (settle: (value: T) => void) => ModalContent) => Promise<T | null>;
+  readonly onAnalyzeExtracted?: () => void;
 }
 
 export class OcrPanelView {
@@ -32,6 +33,7 @@ export class OcrPanelView {
   readonly #announcer: Announcer;
   readonly #openOcrModal: (opener: HTMLElement) => void;
   readonly #askModal: OcrPanelDeps['askModal'];
+  readonly #onAnalyzeExtracted: (() => void) | undefined;
 
   readonly #title = el('h2', {
     class: 'panel__title',
@@ -40,6 +42,7 @@ export class OcrPanelView {
   });
   readonly #configButton: HTMLButtonElement;
   readonly #importButton: HTMLButtonElement;
+  readonly #analyzeButton: HTMLButtonElement;
   readonly #dropZone = el('div', { class: 'ocr-dropzone' });
   readonly #statusLine = el('p', { class: 'muted' });
   readonly #resultNote = el('p', { class: 'note', attrs: { hidden: true } });
@@ -54,6 +57,7 @@ export class OcrPanelView {
     this.#announcer = deps.announcer;
     this.#openOcrModal = deps.openOcrModal;
     this.#askModal = deps.askModal;
+    this.#onAnalyzeExtracted = deps.onAnalyzeExtracted;
 
     this.#configButton = button('Tiny OCR : inactif', {
       class: 'btn btn--small',
@@ -71,6 +75,16 @@ export class OcrPanelView {
       dataset: { ocrAction: 'import-file' },
       onClick: () => {
         this.#openFilePicker();
+      },
+    });
+
+    this.#analyzeButton = button('Analyser le texte extrait', {
+      class: 'btn btn--small',
+      dataset: { ocrAction: 'analyze-extracted' },
+      attrs: { hidden: true },
+      onClick: () => {
+        this.#analyzeButton.hidden = true;
+        this.#onAnalyzeExtracted?.();
       },
     });
 
@@ -99,7 +113,12 @@ export class OcrPanelView {
   }
 
   #build(): HTMLElement {
-    const actions = el('div', { class: 'ocr-dropzone__actions' }, this.#importButton);
+    const actions = el(
+      'div',
+      { class: 'ocr-dropzone__actions' },
+      this.#importButton,
+      this.#analyzeButton,
+    );
     this.#dropZone.append(this.#statusLine, actions, this.#resultNote);
 
     return el(
@@ -142,7 +161,18 @@ export class OcrPanelView {
       'Importer PDF / image…',
       'Import PDF / image…',
     );
+    this.#analyzeButton.textContent = tr(
+      locale,
+      'Analyser le texte extrait',
+      'Scan extracted text',
+    );
     this.#syncStatus();
+  }
+
+  syncSourceEmpty(empty: boolean): void {
+    if (empty) {
+      this.#analyzeButton.hidden = true;
+    }
   }
 
   #syncStatus(): void {
@@ -197,6 +227,7 @@ export class OcrPanelView {
     const locale = this.#locale;
     this.#busy = true;
     this.#importButton.disabled = true;
+    this.#analyzeButton.hidden = true;
     this.#resultNote.hidden = true;
     this.#statusLine.textContent = tr(
       locale,
@@ -280,7 +311,21 @@ export class OcrPanelView {
         ? 'note note--warning'
         : 'note';
     this.#resultNote.textContent = summary;
-    this.#announcer.announce(summary);
+    this.#analyzeButton.hidden = this.#onAnalyzeExtracted === undefined;
+
+    const shortToast =
+      result.kind === 'pdf'
+        ? tr(
+            locale,
+            `Document importé (${String(result.processedPages)} page(s)). Lancez l’analyse locale.`,
+            `Document imported (${String(result.processedPages)} page(s)). Run local scan.`,
+          )
+        : tr(
+            locale,
+            `Image importée (${String(result.lineCount)} ligne(s) via Tiny OCR). Relisez puis lancez l’analyse locale.`,
+            `Image imported (${String(result.lineCount)} line(s) via Tiny OCR). Review then run local scan.`,
+          );
+    this.#announcer.announce(shortToast);
   }
 
   #formatSummary(result: DocumentImportResult, locale: Locale): string {
