@@ -1,0 +1,136 @@
+name: Publish Local Model Packs
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag de la GitHub Release cible (ex. v0.2.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload-packs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperation du depot
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installation reproductible
+        run: npm ci
+
+      - name: Telechargement des modeles officiels (OCR et NER)
+        run: |
+          mkdir -p /tmp/occulter-packs
+          npm run ocr:download -- --model sumo-tiny --out /tmp/occulter-packs/modele-ocr-sumo
+          npm run ocr:download -- --model ppocrv5-latin --out /tmp/occulter-packs/modele-ocr-ppocrv5
+          npm run ner:download -- nym-q4 /tmp/occulter-packs/modele-ner-nym-q4
+
+      - name: Creation des archives ZIP pretes a dezipper et SHA256SUMS.txt
+        run: |
+          python3 - <<'PY'
+          import hashlib, shutil, zipfile
+          from pathlib import Path
+
+          base = Path("/tmp/occulter-packs")
+          out = base / "release-assets"
+          out.mkdir(parents=True, exist_ok=True)
+
+          packs = [
+              (
+                  "occulter-ocr-sumo-tiny-pack.zip",
+                  base / "modele-ocr-sumo",
+                  "occulter-ocr-sumo-tiny",
+                  """Occulter — Pack Tiny OCR local : SumoOCR tiny (PP-OCRv6 tiny INT8)
+          ====================================================================
+          Utilisation (100 % hors reseau) :
+          1. Dezippez ce dossier sur votre ordinateur.
+          2. Dans Occulter, ouvrez « Document / OCR » -> « Tiny OCR : inactif ».
+          3. Cliquez sur « Lier un dossier Tiny OCR… » et selectionnez le dossier dezippe.
+
+          Licences des composants tiers inclus :
+          - Modele SumoOCR tiny (docsumo/sumoOCR-tiny) : Apache License 2.0
+          - Runtime ONNX Runtime Web 1.31.1 (microsoft/onnxruntime) : MIT License
+          """,
+              ),
+              (
+                  "occulter-ocr-ppocrv5-latin-pack.zip",
+                  base / "modele-ocr-ppocrv5",
+                  "occulter-ocr-ppocrv5-latin",
+                  """Occulter — Pack Tiny OCR local : PP-OCRv5 Mobile Latin (FP32)
+          ==============================================================
+          Utilisation (100 % hors reseau) :
+          1. Dezippez ce dossier sur votre ordinateur.
+          2. Dans Occulter, ouvrez « Document / OCR » -> « Tiny OCR : inactif ».
+          3. Cliquez sur « Lier un dossier Tiny OCR… » et selectionnez le dossier dezippe.
+
+          Licences des composants tiers inclus :
+          - Modeles PP-OCRv5 Mobile (PaddlePaddle / monkt/paddleocr-onnx) : Apache License 2.0
+          - Runtime ONNX Runtime Web 1.31.1 (microsoft/onnxruntime) : MIT License
+          """,
+              ),
+              (
+                  "occulter-ner-nym-q4-pack.zip",
+                  base / "modele-ner-nym-q4",
+                  "occulter-ner-nym-q4",
+                  """Occulter — Pack NER local : nym-pii-multilingual (q4, 40 types PII)
+          ====================================================================
+          Utilisation (100 % hors reseau) :
+          1. Dezippez ce dossier sur votre ordinateur.
+          2. Dans Occulter, ouvrez « Options » -> « NER : inactif ».
+          3. Cliquez sur « Lier un dossier modele local… » et selectionnez le dossier dezippe.
+
+          Licences des composants tiers inclus :
+          - Modele nym-pii-multilingual-ONNX (onnx-community/nym-pii-multilingual-ONNX) : MIT License
+          - Runtime ONNX Runtime Web 1.31.1 (microsoft/onnxruntime) : MIT License
+          """,
+              ),
+          ]
+
+          for zip_name, src_dir, root_folder, readme in packs:
+              target = out / zip_name
+              with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+                  zf.writestr(f"{root_folder}/LISEZMOI-LICENCES.txt", "\n".join(l.lstrip() for l in readme.splitlines()) + "\n")
+                  for p in sorted(src_dir.rglob("*")):
+                      if p.is_file():
+                          rel = p.relative_to(src_dir)
+                          zf.write(p, f"{root_folder}/{rel.as_posix()}")
+
+          shutil.copy2(
+              Path("node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm"),
+              out / "ort-wasm-simd-threaded.asyncify.wasm",
+          )
+
+          lines = []
+          for f in sorted(out.iterdir()):
+              if f.name == "SHA256SUMS.txt" or not f.is_file():
+                  continue
+              h = hashlib.sha256()
+              with f.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      h.update(chunk)
+              lines.append(f"{h.hexdigest()}  {f.name}")
+          (out / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+      - name: Attacher les packs a la GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DIR=/tmp/occulter-packs/release-assets
+          gh release upload "${{ inputs.tag }}" --clobber \
+            "$DIR/ort-wasm-simd-threaded.asyncify.wasm" \
+            "$DIR/occulter-ocr-sumo-tiny-pack.zip" \
+            "$DIR/occulter-ocr-ppocrv5-latin-pack.zip" \
+            "$DIR/occulter-ner-nym-q4-pack.zip" \
+            "$DIR/SHA256SUMS.txt"
