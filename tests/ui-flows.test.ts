@@ -465,6 +465,48 @@ describe('passe UX du 27 novembre 2026', () => {
       expect(guide?.hidden).toBe(true);
     });
 
+    it('affiche l’editeur de prereglages IA uniquement si la consigne est cochee et permet l’edition libre', () => {
+      const editor = document.querySelector<HTMLElement>('.zone__instruction-editor');
+      const presetSelect = document.getElementById('zone1-ai-preset');
+      const customInput = document.getElementById('zone1-ai-custom');
+      const resetBtn = document.querySelector<HTMLButtonElement>('[data-ai-instruction-reset="true"]');
+
+      expect(editor?.hidden).toBe(true);
+
+      // Cocher « Prefixer la consigne IA » revele l'editeur.
+      app.setPreferences({ aiInstruction: true });
+      expect(editor?.hidden).toBe(false);
+      if (
+        !(presetSelect instanceof HTMLSelectElement) ||
+        !(customInput instanceof HTMLTextAreaElement)
+      ) {
+        throw new Error('controles de consigne IA absents');
+      }
+      expect(presetSelect.value).toBe('standard');
+      expect(resetBtn?.hidden).toBe(true);
+
+      // Choisir un prereglage met a jour le payload et l'apercu en direct.
+      presetSelect.value = 'summary';
+      presetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(app.snapshot().payload).toContain('synthèse structurée');
+      expect(document.querySelector('.preview__instruction')?.textContent).toContain(
+        'synthèse structurée',
+      );
+      expect(resetBtn?.hidden).toBe(false);
+
+      // Edition libre d'une consigne personnalisee -> passe le select sur custom et met a jour le payload.
+      customInput.value = 'Conserve les balises [TYPE_N] et réponds en 3 puces.';
+      customInput.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(presetSelect.value).toBe('custom');
+      expect(app.snapshot().payload).toContain('réponds en 3 puces');
+
+      // Reinitialiser revient a la consigne standard.
+      resetBtn?.click();
+      expect(presetSelect.value).toBe('standard');
+      expect(app.snapshot().prefs.aiInstructionCustom).toBe('');
+      expect(resetBtn?.hidden).toBe(true);
+    });
+
     it('declenche un filet beforeunload uniquement si des balises temporaires existent sans reponse IA collee', () => {
       const fireBeforeUnload = (): boolean => {
         const evt = new Event('beforeunload', { cancelable: true });

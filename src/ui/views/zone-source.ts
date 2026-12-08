@@ -25,8 +25,12 @@ import {
 import { snapToWords } from '../../core/text-utils.ts';
 import { htmlToMarkdown, shouldConvertHtml } from '../../core/html-to-markdown.ts';
 import {
+  AI_INSTRUCTION_PRESETS,
   aiInstructionForLocale,
   copyToClipboard,
+  isAiInstructionPresetId,
+  resolveAiInstruction,
+  type AiInstructionPresetId,
 } from '../../core/clipboard-payload.ts';
 import { button, el, labelledField, replaceChildren } from '../dom.ts';
 import { tr } from '../i18n.ts';
@@ -139,6 +143,29 @@ export class ZoneSourceView {
   readonly #modeAnnotated: HTMLButtonElement;
   readonly #modeRaw: HTMLButtonElement;
   readonly #instructionCheckbox = el('input', { attrs: { type: 'checkbox' } });
+  readonly #instructionEditor = el('div', {
+    class: 'zone__instruction-editor',
+    attrs: { hidden: true },
+  });
+  readonly #instructionPresetLabel = el('label', {
+    class: 'muted',
+    text: 'Préréglage :',
+    attrs: { for: 'zone1-ai-preset' },
+  });
+  readonly #instructionPresetSelect = el('select', {
+    class: 'select',
+    attrs: { id: 'zone1-ai-preset' },
+  });
+  #instructionResetButton!: HTMLButtonElement;
+  readonly #instructionInput = el('textarea', {
+    class: 'textarea zone__instruction-input',
+    attrs: {
+      id: 'zone1-ai-custom',
+      rows: 2,
+      maxlength: 600,
+      'aria-label': 'Texte de la consigne IA préfixée',
+    },
+  });
   readonly #pasteToggle: HTMLButtonElement;
 
   readonly #needsText: HTMLButtonElement[] = [];
@@ -269,10 +296,43 @@ export class ZoneSourceView {
     });
     this.#needsText.push(this.#analyzeButton, this.#copyButton, this.#clearButton);
 
+    this.#instructionResetButton = button('Réinitialiser', {
+      class: 'btn btn--small',
+      dataset: { aiInstructionReset: 'true' },
+      attrs: { hidden: true },
+      onClick: () => {
+        const current = this.#app.snapshot().prefs;
+        const targetPreset: AiInstructionPresetId =
+          current.aiInstructionPreset === 'custom' ? 'standard' : current.aiInstructionPreset;
+        this.#app.setPreferences({
+          aiInstructionPreset: targetPreset,
+          aiInstructionCustom: '',
+        });
+        this.#announcer.announce(
+          tr(
+            this.#locale,
+            'Consigne IA réinitialisée au préréglage.',
+            'AI instruction reset to preset.',
+          ),
+        );
+      },
+    });
+    this.#populateInstructionPresets('fr');
+    this.#instructionEditor.append(
+      el(
+        'div',
+        { class: 'zone__instruction-row' },
+        this.#instructionPresetLabel,
+        this.#instructionPresetSelect,
+        this.#instructionResetButton,
+      ),
+      this.#instructionInput,
+    );
+
     this.#modeGroup.append(this.#modeAnnotated, this.#modeRaw);
     const optionsChildren: HTMLElement[] = [this.#pasteToggle];
     if (this.#nerButton !== null) optionsChildren.push(this.#nerButton);
-    optionsChildren.push(this.#modeGroup, this.#instructionLabel);
+    optionsChildren.push(this.#modeGroup, this.#instructionLabel, this.#instructionEditor);
     this.#optionsBar.append(...optionsChildren);
 
     const head = el(
@@ -377,7 +437,18 @@ export class ZoneSourceView {
       'Préfixer la consigne IA',
       'Prefix AI instruction',
     );
-    this.#instructionLabel.title = aiInstructionForLocale(locale);
+    this.#instructionPresetLabel.textContent = tr(locale, 'Préréglage :', 'Preset:');
+    this.#instructionResetButton.textContent = tr(locale, 'Réinitialiser', 'Reset');
+    this.#instructionInput.setAttribute(
+      'aria-label',
+      tr(locale, 'Texte de la consigne IA préfixée', 'Prefixed AI instruction text'),
+    );
+    this.#populateInstructionPresets(locale);
+    this.#instructionLabel.title = resolveAiInstruction({
+      locale,
+      preset: snapshot.prefs.aiInstructionPreset,
+      customInstruction: snapshot.prefs.aiInstructionCustom,
+    });
     this.#copyButton.textContent = tr(locale, 'Copier pour IA', 'Copy for AI');
     this.#clearButton.textContent = tr(locale, 'Vider le texte', 'Clear text');
     this.#selectionBar.setAttribute(
@@ -483,6 +554,43 @@ export class ZoneSourceView {
 
     this.#instructionCheckbox.addEventListener('change', () => {
       this.#app.setPreferences({ aiInstruction: this.#instructionCheckbox.checked });
+    });
+
+    this.#instructionPresetSelect.addEventListener('change', () => {
+      const val = this.#instructionPresetSelect.value;
+      if (!isAiInstructionPresetId(val)) return;
+      if (val === 'custom') {
+        const current = this.#app.snapshot().prefs;
+        const seed = resolveAiInstruction({
+          locale: current.locale,
+          preset: current.aiInstructionPreset,
+          customInstruction: current.aiInstructionCustom,
+        });
+        this.#app.setPreferences({
+          aiInstructionPreset: 'custom',
+          aiInstructionCustom: seed,
+        });
+        this.#instructionInput.focus();
+        return;
+      }
+      this.#app.setPreferences({
+        aiInstructionPreset: val,
+        aiInstructionCustom: '',
+      });
+    });
+
+    this.#instructionInput.addEventListener('input', () => {
+      const raw = this.#instructionInput.value.slice(0, 600);
+      const current = this.#app.snapshot().prefs;
+      const baseText = aiInstructionForLocale(current.locale, current.aiInstructionPreset);
+      if (raw.trim() === '' || raw.trim() === baseText.trim()) {
+        this.#app.setPreferences({ aiInstructionCustom: '' });
+      } else {
+        this.#app.setPreferences({
+          aiInstructionPreset: 'custom',
+          aiInstructionCustom: raw,
+        });
+      }
     });
 
     let lastCategory = this.#categorySelect.value;
@@ -858,6 +966,7 @@ export class ZoneSourceView {
     this.#modeAnnotated.setAttribute('aria-pressed', String(previewMode === 'annotated'));
     this.#modeRaw.setAttribute('aria-pressed', String(previewMode === 'raw'));
     this.#instructionCheckbox.checked = aiInstruction;
+    this.#syncInstructionEditor(snapshot);
     this.#pasteToggle.textContent =
       locale === 'en'
         ? `Paste: ${pasteMode === 'markdown' ? 'Markdown' : 'Plain'}`
@@ -869,6 +978,41 @@ export class ZoneSourceView {
     this.#renderBackdrop(snapshot);
     if (previewOn) this.#renderPreview(snapshot);
     this.#renderSuggestions(snapshot);
+  }
+
+  #populateInstructionPresets(locale: Locale): void {
+    const current = this.#instructionPresetSelect.value;
+    const options = AI_INSTRUCTION_PRESETS.map((preset) =>
+      el('option', {
+        text: locale === 'en' ? preset.labelEn : preset.labelFr,
+        attrs: { value: preset.id },
+      }),
+    );
+    options.push(
+      el('option', {
+        text: tr(locale, 'Personnalisée…', 'Custom…'),
+        attrs: { value: 'custom' },
+      }),
+    );
+    replaceChildren(this.#instructionPresetSelect, ...options);
+    if (current !== '') this.#instructionPresetSelect.value = current;
+  }
+
+  #syncInstructionEditor(snapshot: AppSnapshot): void {
+    const { aiInstruction, aiInstructionPreset, aiInstructionCustom, locale } = snapshot.prefs;
+    this.#instructionEditor.hidden = !aiInstruction;
+    const resolved = resolveAiInstruction({
+      locale,
+      preset: aiInstructionPreset,
+      customInstruction: aiInstructionCustom,
+    });
+    this.#instructionLabel.title = resolved;
+    const hasCustom = aiInstructionCustom.trim() !== '';
+    this.#instructionPresetSelect.value = hasCustom ? 'custom' : aiInstructionPreset;
+    this.#instructionResetButton.hidden = !hasCustom && aiInstructionPreset === 'standard';
+    if (document.activeElement !== this.#instructionInput && this.#instructionInput.value !== resolved) {
+      this.#instructionInput.value = resolved;
+    }
   }
 
   #syncOptionsButton(snapshot: AppSnapshot): void {
@@ -993,7 +1137,11 @@ export class ZoneSourceView {
           class: 'preview__instruction-label',
           text: tr(locale, 'Consigne IA préfixée', 'Prefixed AI instruction'),
         }),
-        aiInstructionForLocale(locale),
+        resolveAiInstruction({
+          locale,
+          preset: snapshot.prefs.aiInstructionPreset,
+          customInstruction: snapshot.prefs.aiInstructionCustom,
+        }),
       );
     } else {
       this.#previewInstruction.hidden = true;

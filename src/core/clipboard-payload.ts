@@ -22,8 +22,74 @@ export const AI_INSTRUCTION =
 export const AI_INSTRUCTION_EN =
   'Strictly preserve all bracketed placeholders [TYPE_N] without modifying, translating, or escaping them.';
 
-export function aiInstructionForLocale(locale: Locale = 'fr'): string {
-  return locale === 'en' ? AI_INSTRUCTION_EN : AI_INSTRUCTION;
+export type AiInstructionPresetId = 'standard' | 'summary' | 'proofread' | 'chronology' | 'custom';
+
+export interface AiInstructionPreset {
+  readonly id: Exclude<AiInstructionPresetId, 'custom'>;
+  readonly labelFr: string;
+  readonly labelEn: string;
+  readonly textFr: string;
+  readonly textEn: string;
+}
+
+export const AI_INSTRUCTION_PRESETS: readonly AiInstructionPreset[] = [
+  {
+    id: 'standard',
+    labelFr: 'Standard — conserver les balises',
+    labelEn: 'Standard — preserve placeholders',
+    textFr: AI_INSTRUCTION,
+    textEn: AI_INSTRUCTION_EN,
+  },
+  {
+    id: 'summary',
+    labelFr: 'Synthèse structurée',
+    labelEn: 'Structured summary',
+    textFr: `${AI_INSTRUCTION} Rédige une synthèse structurée (objet, points clés, risques et actions attendues).`,
+    textEn: `${AI_INSTRUCTION_EN} Write a structured summary (purpose, key points, risks, and action items).`,
+  },
+  {
+    id: 'proofread',
+    labelFr: 'Relecture & reformulation',
+    labelEn: 'Proofread & rewrite',
+    textFr: `${AI_INSTRUCTION} Corrige l’orthographe, la grammaire et améliore la clarté sans altérer le sens.`,
+    textEn: `${AI_INSTRUCTION_EN} Fix spelling and grammar and improve clarity without changing the meaning.`,
+  },
+  {
+    id: 'chronology',
+    labelFr: 'Chronologie & parties',
+    labelEn: 'Timeline & parties',
+    textFr: `${AI_INSTRUCTION} Extrais la chronologie des faits, les parties impliquées et les engagements ou montants cités.`,
+    textEn: `${AI_INSTRUCTION_EN} Extract the timeline of events, involved parties, and stated commitments or amounts.`,
+  },
+] as const;
+
+export function isAiInstructionPresetId(value: unknown): value is AiInstructionPresetId {
+  return (
+    value === 'standard' ||
+    value === 'summary' ||
+    value === 'proofread' ||
+    value === 'chronology' ||
+    value === 'custom'
+  );
+}
+
+export function aiInstructionForLocale(
+  locale: Locale = 'fr',
+  preset: AiInstructionPresetId = 'standard',
+): string {
+  const found = AI_INSTRUCTION_PRESETS.find((p) => p.id === preset) ?? AI_INSTRUCTION_PRESETS[0];
+  if (found === undefined) return locale === 'en' ? AI_INSTRUCTION_EN : AI_INSTRUCTION;
+  return locale === 'en' ? found.textEn : found.textFr;
+}
+
+export function resolveAiInstruction(options: {
+  readonly locale?: Locale;
+  readonly preset?: AiInstructionPresetId;
+  readonly customInstruction?: string;
+}): string {
+  const custom = (options.customInstruction ?? '').trim();
+  if (custom !== '') return custom;
+  return aiInstructionForLocale(options.locale ?? 'fr', options.preset ?? 'standard');
 }
 
 export interface ClipboardPayloadOptions {
@@ -31,6 +97,10 @@ export interface ClipboardPayloadOptions {
   readonly withInstruction: boolean;
   /** Langue de la consigne prefixee (par defaut `'fr'`). */
   readonly locale?: Locale;
+  /** Prereglage de consigne IA (par defaut `'standard'`). */
+  readonly preset?: AiInstructionPresetId;
+  /** Consigne personnalisee (prioritaire sur le prereglage si non vide). */
+  readonly customInstruction?: string;
 }
 
 /**
@@ -44,7 +114,13 @@ export function buildClipboardPayload(
   options: ClipboardPayloadOptions,
 ): string {
   if (!options.withInstruction) return anonymizedText;
-  const instruction = aiInstructionForLocale(options.locale ?? 'fr');
+  const instruction = resolveAiInstruction({
+    ...(options.locale !== undefined ? { locale: options.locale } : {}),
+    ...(options.preset !== undefined ? { preset: options.preset } : {}),
+    ...(options.customInstruction !== undefined
+      ? { customInstruction: options.customInstruction }
+      : {}),
+  });
   if (anonymizedText === '') return instruction;
   return `${instruction}\n\n${anonymizedText}`;
 }

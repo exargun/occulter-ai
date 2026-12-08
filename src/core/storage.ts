@@ -27,6 +27,10 @@ import type { Category, EntryScope, Locale, RegistryEntry } from './types.ts';
 import { isValidCategory } from './tokens.ts';
 import type { CounterFloor } from './registry.ts';
 import { isVaultEnvelope, type VaultEnvelope } from './crypto-vault.ts';
+import {
+  isAiInstructionPresetId,
+  type AiInstructionPresetId,
+} from './clipboard-payload.ts';
 
 /**
  * Jeton attribue par CE POSTE a une regle du referentiel.
@@ -186,6 +190,10 @@ export interface UiPreferences {
   readonly previewOn: boolean;
   readonly previewMode: 'annotated' | 'raw';
   readonly aiInstruction: boolean;
+  /** Prereglage de consigne IA (par defaut `'standard'`). */
+  readonly aiInstructionPreset: AiInstructionPresetId;
+  /** Texte personnalise de consigne IA (vide = texte du prereglage). */
+  readonly aiInstructionCustom: string;
   readonly maxContrast: boolean;
   readonly pasteMode: 'markdown' | 'plain';
   readonly locale: Locale;
@@ -197,6 +205,8 @@ export const DEFAULT_PREFERENCES: UiPreferences = {
   previewOn: true,
   previewMode: 'annotated',
   aiInstruction: false,
+  aiInstructionPreset: 'standard',
+  aiInstructionCustom: '',
   maxContrast: false,
   pasteMode: 'markdown',
   locale: 'fr',
@@ -279,10 +289,17 @@ export function parsePreferences(value: unknown): UiPreferences {
   const previewMode = value['previewMode'];
   const pasteMode = value['pasteMode'];
   const locale = value['locale'];
+  const preset = value['aiInstructionPreset'];
+  const rawCustom = value['aiInstructionCustom'];
   return {
     previewOn: typeof value['previewOn'] === 'boolean' ? value['previewOn'] : DEFAULT_PREFERENCES.previewOn,
     previewMode: previewMode === 'raw' || previewMode === 'annotated' ? previewMode : DEFAULT_PREFERENCES.previewMode,
     aiInstruction: value['aiInstruction'] === true,
+    aiInstructionPreset: isAiInstructionPresetId(preset)
+      ? preset
+      : DEFAULT_PREFERENCES.aiInstructionPreset,
+    aiInstructionCustom:
+      typeof rawCustom === 'string' ? rawCustom.slice(0, 600) : DEFAULT_PREFERENCES.aiInstructionCustom,
     maxContrast: value['maxContrast'] === true,
     pasteMode: pasteMode === 'plain' || pasteMode === 'markdown' ? pasteMode : DEFAULT_PREFERENCES.pasteMode,
     locale: locale === 'en' || locale === 'fr' ? locale : DEFAULT_PREFERENCES.locale,

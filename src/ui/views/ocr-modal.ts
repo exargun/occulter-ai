@@ -285,6 +285,17 @@ export function buildOcrModal(deps: OcrModalDeps): ModalContent {
       ),
     }),
     el(
+      'p',
+      { class: 'note' },
+      tr(
+        locale,
+        'Le plus simple : téléchargez un pack tout-en-un prêt à dézipper (« occulter-ocr-sumo-tiny-pack.zip » ou « occulter-ocr-ppocrv5-latin-pack.zip », moteur WASM inclus) depuis la page Releases : ',
+        'Easiest option: download a ready-to-unzip all-in-one pack (“occulter-ocr-sumo-tiny-pack.zip” or “occulter-ocr-ppocrv5-latin-pack.zip”, WASM runtime included) from the Releases page: ',
+      ),
+      el('code', { class: 'mono', text: 'github.com/exargun/occulter-ai/releases' }),
+      '.',
+    ),
+    el(
       'ol',
       { class: 'csv-list' },
       el('li', {

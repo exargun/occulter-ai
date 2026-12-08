@@ -21,6 +21,11 @@ import {
 } from './catalog.ts';
 import { parseOcrCharset } from './dbnet-postprocess.ts';
 import {
+  detectOfficeKind,
+  extractOfficeDocument,
+  type OfficeDocumentKind,
+} from './office-extractor.ts';
+import {
   extractPdfDocument,
   type PdfExtractionProgress,
   type PdfExtractionResult,
@@ -41,7 +46,7 @@ export interface OcrEngineStatus {
 }
 
 export interface DocumentImportResult {
-  readonly kind: 'pdf' | 'image';
+  readonly kind: 'pdf' | 'image' | OfficeDocumentKind;
   readonly fileName: string;
   readonly document: StructuredDocument;
   readonly text: string;
@@ -52,6 +57,7 @@ export interface DocumentImportResult {
   readonly ocrPages: number;
   readonly scannedWithoutOcrPages: readonly number[];
   readonly lineCount: number;
+  readonly tableCount?: number;
 }
 
 export interface OcrEngine {
@@ -510,6 +516,27 @@ export class BrowserOcrEngine implements OcrEngine {
     file: File,
     onProgress?: (progress: PdfExtractionProgress) => void,
   ): Promise<DocumentImportResult> {
+    const officeKind = detectOfficeKind(file);
+    if (officeKind !== null) {
+      onProgress?.({ currentPage: 1, totalPages: 1, stage: 'native' });
+      const res = await extractOfficeDocument(file);
+      const lineCount = res.text === '' ? 0 : res.text.split('\n').length;
+      return {
+        kind: res.kind,
+        fileName: file.name,
+        document: { pages: [] },
+        text: res.text,
+        totalPages: res.sectionCount,
+        processedPages: res.sectionCount,
+        truncated: res.truncated,
+        nativePages: res.sectionCount,
+        ocrPages: 0,
+        scannedWithoutOcrPages: [],
+        lineCount,
+        tableCount: res.tableCount,
+      };
+    }
+
     if (this.#status.phase === 'unloaded' && (await this.hasCachedModel())) {
       await this.tryLoadFromCache();
     }
@@ -586,7 +613,7 @@ export class BrowserOcrEngine implements OcrEngine {
     }
 
     throw new Error(
-      `Format non pris en charge (${file.name}). Formats acceptés : PDF, PNG, JPEG, WebP.`,
+      `Format non pris en charge (${file.name}). Formats acceptés : PDF, DOCX, XLSX, PPTX, ODT, PNG, JPEG, WebP.`,
     );
   }
 

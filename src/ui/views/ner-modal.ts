@@ -340,6 +340,17 @@ export function buildNerModal(deps: NerModalDeps): ModalContent {
       ),
     }),
     el(
+      'p',
+      { class: 'note' },
+      tr(
+        locale,
+        'Le plus simple : téléchargez le pack tout-en-un « occulter-ner-nym-q4-pack.zip » (modèle + moteur WASM + SHA256SUMS.txt) depuis la page Releases : ',
+        'Easiest option: download the all-in-one “occulter-ner-nym-q4-pack.zip” pack (model + WASM runtime + SHA256SUMS.txt) from the Releases page: ',
+      ),
+      el('code', { class: 'mono', text: 'github.com/exargun/occulter-ai/releases' }),
+      tr(locale, ', dézippez-le, puis liez le dossier.', ', unzip it, then link the folder.'),
+    ),
+    el(
       'ol',
       { class: 'csv-list' },
       el('li', {

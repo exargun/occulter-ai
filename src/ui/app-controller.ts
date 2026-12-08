@@ -211,6 +211,8 @@ export class AppController {
       payload: buildClipboardPayload(anonymized.text, {
         withInstruction: this.#prefs.aiInstruction,
         locale: this.#prefs.locale,
+        preset: this.#prefs.aiInstructionPreset,
+        customInstruction: this.#prefs.aiInstructionCustom,
       }),
       reidentified: reidentifyText(this.#llmText, entries, this.#orphanOverrides),
       orphanOverrides: this.#orphanOverrides,
